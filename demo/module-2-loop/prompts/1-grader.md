@@ -5,3 +5,5 @@ The case is ready in lab/module-2-spec-skill/evals-demo/ENG-131/, a copy of an e
 The situation:
 
 {{SITUATION}}
+
+Use only Read, Glob, Grep and Write; no shell commands. Don't run the eval: the trainer runs it next.
