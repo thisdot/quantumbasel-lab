@@ -18,7 +18,7 @@ Nobody will answer questions. Most of what the build has to get right is written
    - **Plan mode.** Explore and draft in plan mode (Shift+Tab). When you approve, have it write the spec, then clear the context so the build starts fresh.
    - Anything else you'd do at work.
 
-   Whichever you pick, check what Claude tells you against the files, and read the spec as the only thing the builder will get.
+   Whichever you pick, check what Claude tells you against the files, write each acceptance criterion as a check someone could run (an input and the expected result), and read the spec as the only thing the builder will get.
 2. **Build it, hands off.** Commit the spec. Start a fresh session (`/clear`, or a new terminal) on a new branch and give it one instruction: *"Implement intent/<ticket>/spec.md."* Don't answer its questions with anything the spec doesn't say, and don't steer. Let it run until it says it's done.
 3. **Commit the build.** The agent usually leaves its work uncommitted. Commit everything on the build branch (`git add -A && git commit -m "<ticket> build"`), so you can compare later builds against this one.
 4. **Score it.** In your own terminal, not in Claude, run the trainers' hidden checks for your ticket:
@@ -26,7 +26,7 @@ Nobody will answer questions. Most of what the build has to get right is written
    npm run score ENG-118
    ```
    You get one line per rule, passed or failed, and no test code. It takes a few seconds. Claude isn't allowed to run it: the build has to stand on the spec alone.
-5. **Find the hole.** For each failure, find the rule behind it in the repo, then look at your spec: was the rule missing, vague, or there and ignored by the build? Some rules aren't written down anywhere you could read. Those are the ones to talk about most.
+5. **Find the hole.** For each failure, find the rule behind it in the repo, then look at your spec: was the rule missing, vague, or there and ignored by the build? Some rules aren't written down anywhere you could read. Those are the ones to talk about most. Then pick one miss and decide where it should live so the next run gets it without anyone writing it into a spec: in code, a check (a test, lint or CI), a skill, or a doc.
 
 ## What to notice
 

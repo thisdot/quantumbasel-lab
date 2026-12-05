@@ -37,9 +37,15 @@ The organization's requirements will change while you work. A trainer will bring
    ```bash
    bash lab/module-2-spec-skill/run-evals.sh --eval-dir evals-mine
    ```
+   Then take the line out of the skill and run it again. If the score doesn't drop, the line isn't earning its place: leave it out. Every line in a skill is read on every run.
 
 While you iterate, add `--case ENG-118` to run one ticket instead of three.
 
 Each run takes about 3 minutes. The script exits with an error whenever a case doesn't pass; that's expected before you've added a requirement. Open the HTML report it prints (in `results/`) to see each grader's verdict. A judge sometimes flips on the same spec: if one requirement fails once after passing, run it again before you change the skill.
 
 Each case's `scaffold.sh` writes the ticket, the files it links, `docs/vendors/` and `gates/spec-criteria.md` into the run's empty workspace; nothing else from the repo is there. Read one before you trust it.
+
+## What to notice
+
+- Where did each requirement end up (a line, a reference file, a skill of its own), and why? Compare with someone who chose differently.
+- Which of them could be a check or code instead of a line, such as a test that a deleted customer is never re-added?
