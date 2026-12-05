@@ -46,10 +46,10 @@ const heredoc = (path, body) => `cat > ${path} <<'END_OF_FILE'\n${body.endsWith(
 function writeCase(dir, t, reqs) {
   mkdirSync(join(dir, "graders"), { recursive: true });
   const spec = `intent/${t.id}/spec.md`;
-  const files = [t.ticket, ...linksOf(t.ticket), ...vendorDocs];
+  const files = [t.ticket, ...linksOf(t.ticket), ...vendorDocs, "gates/spec-criteria.md"];
   writeFileSync(
     join(dir, "scaffold.sh"),
-    `#!/usr/bin/env bash\n# Writes the ticket, the files it links and docs/vendors into the empty workspace.\nset -euo pipefail\n` +
+    `#!/usr/bin/env bash\n# Writes the ticket, the files it links, docs/vendors and gates/spec-criteria.md into the empty workspace.\nset -euo pipefail\n` +
       files.map((f) => `mkdir -p ${dirname(f)}\n` + heredoc(f, read(f))).join(""),
     { mode: 0o755 },
   );
