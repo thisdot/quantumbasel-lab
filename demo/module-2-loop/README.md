@@ -6,14 +6,13 @@ Trainer material. Attendees' Claude can't read this folder (deny rule on `demo/*
 
 The requirement is **rollout and rollback**, which isn't one of the three exercise cards, so nothing is spoiled. It runs on one ticket (ENG-131) to keep it short.
 
-## Two ways to run it
+## Run it
 
-| | Command | Model calls | Time | Use it |
-| --- | --- | --- | --- | --- |
-| **Replay** (default on stage) | `bash demo/module-2-loop/replay.sh` | none | about 2–3 min + talk | Always. A real recorded run, played back. Works offline. |
-| **Live** | `bash demo/module-2-loop/run.sh` | 2 × `claude -p`, 2 eval runs | about 6–8 min | If you have the time and the network. Every run differs. |
+```bash
+bash demo/module-2-loop/run.sh
+```
 
-Re-record the replay with `bash demo/module-2-loop/run.sh --bake` (it overwrites `baked/`; commit it). Live needs Claude Code signed in (subscription, `ANTHROPIC_API_KEY` unset). It works in a throwaway worktree under `~/qb-m2demo/<time>`; nothing is pushed.
+Live, about 6–8 minutes: two `claude -p` sessions and two eval runs on one ticket. Press Enter between steps. It needs Claude Code signed in (subscription, `ANTHROPIC_API_KEY` unset) and works in a throwaway worktree under `~/qb-m2demo/<time>`; nothing is pushed. It prints the time of each step at the end, and the clean-up command. Every run differs; if the grader Claude writes is weak, that's a good moment for step 3.
 
 ## On stage
 
@@ -30,7 +29,5 @@ Re-record the replay with `bash demo/module-2-loop/run.sh --bake` (it overwrites
 | --- | --- |
 | `situation.md` | The on-call engineer's situation |
 | `prompts/` | The two `claude -p` prompts: write the grader, change the skill |
-| `run.sh` | Live run, optionally `--bake` |
-| `replay.sh` | Stage performance from `baked/` |
-| `lib/` | Progress display shared with the stinger demo (`fmt.mjs`, `stamp.mjs`, `ui.sh`), stage replay |
-| `baked/` | The recorded run: both sessions with timings, the grader, both eval outputs, the skill diff |
+| `run.sh` | The demo |
+| `lib/` | Progress display shared with the stinger demo (`fmt.mjs`, `stamp.mjs`, `ui.sh`) |

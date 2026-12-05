@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Module 2 lecture demo, live: the test-first loop once, on one ticket.
-#   bash demo/module-2-loop/run.sh           # live, about 6-8 minutes
-#   bash demo/module-2-loop/run.sh --bake    # also save the run for replay.sh
+#   bash demo/module-2-loop/run.sh      # about 6-8 minutes; press Enter between steps
 #
 # A situation arrives -> Claude writes a grader -> you review it -> the eval runs
 # red -> Claude changes the spec skill -> the eval runs green. Two claude -p
@@ -10,18 +9,16 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(git -C "$HERE" rev-parse --show-toplevel)"
-BAKE=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --bake) BAKE=1; shift ;;
-    -h|--help) sed -n 2,9p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,8p "$0"; exit 0 ;;
     *) echo "Unknown option $1" >&2; exit 1 ;;
   esac
 done
 command -v claude >/dev/null || { echo "Claude Code (claude) isn't installed." >&2; exit 1; }
 [ -z "${ANTHROPIC_API_KEY:-}" ] || { echo "Unset ANTHROPIC_API_KEY first: this runs on your subscription." >&2; exit 1; }
 . "$HERE/lib/ui.sh"
-pause() { if [ -t 0 ] && [ "$BAKE" -eq 0 ]; then printf '%s[enter]%s' "$D" "$R"; read -r _; fi; }
+pause() { if [ -t 0 ]; then printf '%s[enter]%s' "$D" "$R"; read -r _; fi; }
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
 WT="$HOME/qb-m2demo/$STAMP"; BRANCH="m2demo/$STAMP"; LOG="$WT.log"
@@ -69,14 +66,6 @@ pause
 banner "6. Run it again: green" "same grader, changed skill"
 evals green
 
-printf '{"ranAt":"%s","claude":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(claude --version 2>/dev/null | head -1)" > "$LOG/run.json"
-cp "$WT/$EVAL/ENG-131/graders/req-rollout.md" "$LOG/" 2>/dev/null || true
-if [ "$BAKE" -eq 1 ]; then
-  step "Saving this run for replay.sh ($HERE/baked)"
-  rm -rf "$HERE/baked"; mkdir -p "$HERE/baked"
-  cp "$LOG"/*.jsonl "$LOG"/eval-*.txt "$LOG/skill.diff" "$LOG/times" "$LOG/run.json" "$HERE/baked/"
-  cp "$LOG/req-rollout.md" "$HERE/baked/" 2>/dev/null || true
-fi
 echo
 echo "Times (s):"; sed 's/^/    /' "$LOG/times"
 echo "Worktree: $WT"
