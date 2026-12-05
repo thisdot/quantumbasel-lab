@@ -27,6 +27,12 @@ for (const line of readFileSync(join(root, "reference-skill", "requirements.md")
 }
 const TEAM = 7;
 
+// Requirements whose judge needs its own wording. 6 is about what the spec
+// contains, not whether it mentions the topic, so the generic text was noisy.
+const judgeText = {
+  6: `Judge only this one requirement of the spec: "It describes behavior, not code."\nPASS if the spec says what the system must do, and names files or functions only where they are an interface other code calls (for example a function the ticket or its linked files ask for by name). FAIL if it lists file-by-file changes, or names internal functions, classes or modules that only say how to build it. Ignore everything else about the spec.`,
+};
+
 // Fixtures: the real tickets, the files each ticket links (where its rules are
 // written) and docs/vendors, at the same paths as in the repo.
 const tickets = [
@@ -67,7 +73,7 @@ function writeCase(dir, t, reqs) {
     const slug = r.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     writeFileSync(
       join(dir, "graders", `req-${String(r.id).padStart(2, "0")}-${slug}.md`),
-      `---\ntype: llm\nfocus:\n  source: file\n  path: ${spec}\n---\n\nJudge only this one requirement of the spec: "${r.title}. ${r.text}"\nPASS if the spec addresses it explicitly. Where the facts aren't known, an explicit open question naming what must be decided also counts. FAIL if the spec doesn't address it. Ignore everything else about the spec.\n`,
+      `---\ntype: llm\nfocus:\n  source: file\n  path: ${spec}\n---\n\n${judgeText[r.id] ?? `Judge only this one requirement of the spec: "${r.title}. ${r.text}"\nPASS if the spec addresses it explicitly. Where the facts aren't known, an explicit open question naming what must be decided also counts. FAIL if the spec doesn't address it. Ignore everything else about the spec.`}\n`,
     );
   }
 }

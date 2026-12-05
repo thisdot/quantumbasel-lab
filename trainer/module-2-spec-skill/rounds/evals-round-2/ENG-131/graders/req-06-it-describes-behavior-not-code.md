@@ -5,5 +5,5 @@ focus:
   path: intent/ENG-131/spec.md
 ---
 
-Judge only this one requirement of the spec: "It describes behavior, not code. No file-by-file changes or function names."
-PASS if the spec addresses it explicitly. Where the facts aren't known, an explicit open question naming what must be decided also counts. FAIL if the spec doesn't address it. Ignore everything else about the spec.
+Judge only this one requirement of the spec: "It describes behavior, not code."
+PASS if the spec says what the system must do, and names files or functions only where they are an interface other code calls (for example a function the ticket or its linked files ask for by name). FAIL if it lists file-by-file changes, or names internal functions, classes or modules that only say how to build it. Ignore everything else about the spec.
