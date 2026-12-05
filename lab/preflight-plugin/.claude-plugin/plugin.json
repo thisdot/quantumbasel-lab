@@ -1,0 +1,5 @@
+{
+  "name": "lab-preflight",
+  "version": "0.1.0",
+  "description": "Smoke test for the lab: proves sign-in, the Bash sandbox and claude plugin eval all work on this machine."
+}

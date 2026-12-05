@@ -1,0 +1,52 @@
+# QuantumBasel Claude Code lab
+
+The lab repo for the two-day Claude Code training at QuantumBasel (8–9 December 2026), run by This Dot Labs.
+
+Everything here runs on your laptop through your own Claude Code seat. There are **no API keys**, no cloud services and no network calls: Stripe, Mailchimp, the queue and even time are faked inside one Node process.
+
+## Before the training
+
+```bash
+git clone https://github.com/thisdot/quantumbasel-lab
+cd quantumbasel-lab
+npm run preflight
+```
+
+You need macOS, Node 20+, git 2.31+, and Claude Code 2.1.269 or newer, signed in. The preflight checks all of it and tells you how to fix anything red. `npm run preflight -- --with-eval` also runs a one-case `claude plugin eval` to prove evals work on your machine (one short model call).
+
+### If your machine won't cooperate
+
+Open the repo in the devcontainer (VS Code: **Dev Containers: Reopen in Container**, or GitHub Codespaces). It has Node, git, the sandbox tools and Claude Code preinstalled. Sign in to Claude Code inside it.
+
+## The app
+
+A small Stripe app that keeps merchants' **Mailchimp** audiences in step with their **Stripe** accounts (customers, Checkout purchases, subscriptions and invoices), and offers Mailchimp actions to Stripe Workflows. Many merchants install it; the lab environment runs three example merchants: a coffee roaster, a bike shop and a pharmacy.
+
+```bash
+npm test                          # the test suite
+npm run scenario -- --list        # realistic runs you can replay
+npm run scenario -- black-friday  # writes logs, Mailchimp calls and alerts to var/black-friday/
+npm run ci                        # the checks git hooks run on every commit and push; result in ci/last-run.json
+```
+
+| Where | What |
+| --- | --- |
+| `src/` | The app. Start at `src/app.ts`. |
+| `docs/` | Architecture and the vendors' API notes |
+| `tickets/` | The team's tracker, as files |
+| `ops/` | What production shows you: support tickets, logs, error reports, metrics, alerts |
+| `gates/` | Our team's criteria for approving work |
+| `specs/` | Where your specs go |
+| `lab/` | Exercises, one folder per module |
+| `fakes/` | The stand-ins for Stripe and Mailchimp. Not part of the app: don't read or change it. |
+| `trainer/` | The trainers' material, including what they check your build against. Please don't open it: the exercises only work if you find the rules yourself. |
+
+There's no CI server. `npm install` sets up git hooks that run `npm run ci` (fakes unchanged, typecheck, tests) before every commit and push.
+
+## Exercises
+
+| Module | Folder |
+| --- | --- |
+| 1. Specs | [`lab/module-1-specs`](lab/module-1-specs/README.md) |
+| 2. Skills: grow the spec skills, prove it with evals | [`lab/module-2-spec-skill`](lab/module-2-spec-skill/README.md) |
+| 3. Agent proof | [`lab/module-3-agent-proof`](lab/module-3-agent-proof/README.md) |

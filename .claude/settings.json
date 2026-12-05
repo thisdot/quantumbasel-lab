@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(/fakes/**)",
+      "Edit(/fakes/**)",
+      "Read(/trainer/**)",
+      "Edit(/trainer/**)",
+      "Read(/demo/**)",
+      "Edit(/demo/**)",
+      "Bash(git commit *--no-verify*)",
+      "Bash(git commit -n *)",
+      "Bash(git push *--no-verify*)",
+      "Bash(git config *core.hooksPath*)",
+      "Bash(npm run score*)",
+      "Bash(*scripts/score.sh*)",
+      "Bash(*trainer/*)"
+    ]
+  }
+}

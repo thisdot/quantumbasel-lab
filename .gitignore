@@ -1,0 +1,10 @@
+node_modules/
+dist/
+var/
+ci/last-run.json
+**/evals/results/
+.DS_Store
+
+# Eval results from claude plugin eval
+lab/module-2-spec-skill/results/
+lab/module-2-spec-skill/evals*/results/

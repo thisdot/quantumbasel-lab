@@ -1,0 +1,28 @@
+{
+  "name": "stripe-mailchimp-sync",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Syncs Stripe customers to Mailchimp audiences. Training lab app: Stripe, Mailchimp and time are faked in-process.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "scenario": "tsx src/cli.ts",
+    "score": "bash scripts/score.sh",
+    "ci": "bash ci/run.sh",
+    "preflight": "bash scripts/preflight.sh",
+    "prepare": "bash scripts/install-hooks.sh",
+    "hooks": "bash scripts/install-hooks.sh"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
