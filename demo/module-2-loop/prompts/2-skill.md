@@ -1,0 +1,1 @@
+The eval in lab/module-2-spec-skill/evals-demo/ fails: specs written with our team skills don't cover what its grader checks. Change the skills in .claude/skills/ so every spec covers it. Keep them lean: an org-wide requirement, nothing specific to one ticket. Don't change anything under lab/. Finish with one line saying what you changed and where.
