@@ -86,7 +86,7 @@ for (let round = 0; round <= requirements.length - TEAM; round++) {
 }
 
 // Trigger cases: does each skill fire on prompts that should fire it, and stay
-// quiet on ones that shouldn't? Only the Skill call is checked, so turns are short.
+// quiet on ones that shouldn't? Only the Skill call is checked; the tools are read-only, so runs stay short.
 const trigDir = join(pluginDir, "evals-triggers");
 const trigTicket = tickets.find((t) => t.id === "ENG-131").ticket;
 const stubIntent = "# ENG-131 intent\n\n## Problem\nMerchants can't segment by subscription status.\n\n## Proposed outcome\nEach member carries one tag for their subscription status.\n";
@@ -95,8 +95,8 @@ const skillCall = (name) => `'"skill"\\s*:\\s*"(?:[\\w-]+:)?${name}"'`;
 const triggers = [
   { name: "intent-draft", fires: "intent-writing", quiet: ["spec-writing"], prompt: `Draft an intent for ${trigTicket}.` },
   { name: "intent-implicit", fires: "intent-writing", quiet: ["spec-writing"], prompt: `Before anyone works on ${trigTicket}, write down what we want and why, so product can sign it off. No solution yet.` },
-  { name: "spec-draft", fires: "spec-writing", quiet: [], prompt: "Write the spec for ENG-131. The intent is in intent/ENG-131/intent.md." },
-  { name: "spec-implicit", fires: "spec-writing", quiet: [], prompt: "intent/ENG-131/intent.md is approved. Pin down what done means for it: requirements and acceptance criteria." },
+  { name: "spec-draft", fires: "spec-writing", quiet: ["intent-writing"], prompt: "Write the spec for ENG-131. The intent is in intent/ENG-131/intent.md." },
+  { name: "spec-implicit", fires: "spec-writing", quiet: ["intent-writing"], prompt: "intent/ENG-131/intent.md is approved. Pin down what done means for it: requirements and acceptance criteria." },
   { name: "no-trigger-implement", fires: null, quiet: ["intent-writing", "spec-writing"], prompt: "Implement intent/ENG-131/spec.md." },
   { name: "no-trigger-question", fires: null, quiet: ["intent-writing", "spec-writing"], prompt: "What's the difference between a spec and a plan, in one paragraph?" },
   { name: "no-trigger-code-question", fires: null, quiet: ["intent-writing", "spec-writing"], prompt: "Where in src/ do we decide what happens when Mailchimp returns a 429? Just point me to it." },
@@ -113,7 +113,7 @@ for (const t of triggers) {
     { mode: 0o755 },
   );
   writeFileSync(join(dir, "case.yaml"), `schema_version: "1.1"\nname: ${t.name}\ncontext:\n  scaffold_script: scaffold.sh\n`);
-  writeFileSync(join(dir, "prompt.md"), `---\nmax_turns: 3\nallowed_tools: [Read, Glob, Grep, Skill]\n---\n\n${t.prompt}\n`);
+  writeFileSync(join(dir, "prompt.md"), `---\nmax_turns: 10\nallowed_tools: [Read, Glob, Grep, Skill]\n---\n\n${t.prompt}\n`);
   if (t.fires) writeFileSync(join(dir, "graders", `${t.fires}-fired.md`), `---\ntype: tool_used\ntool: Skill\ninput_match: ${skillCall(t.fires)}\n---\n`);
   for (const q of t.quiet) writeFileSync(join(dir, "graders", `${q}-not-fired.md`), `---\ntype: tool_used\ntool: Skill\ninput_match: ${skillCall(q)}\nmin: 0\nmax: 0\n---\n`);
   total++;
