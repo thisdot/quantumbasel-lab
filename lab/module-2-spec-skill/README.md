@@ -17,23 +17,23 @@ In module 1 you used the team's starter skills, [`intent-writing`](../../.claude
 
 ## How it runs
 
-The organization's requirements will change while you work. A trainer will announce a new one.
+The organization's requirements will change while you work. A trainer will bring you a situation, the way it would reach you at work. Decide what it means for every spec from now on, how to say it, and where it lives: a line in `spec-writing`, a reference file in the skill's folder that the skill points to, or a skill of its own. Keep it under `.claude/skills/`: the evals copy that folder, and nothing else from the repo, so a pointer to a doc elsewhere won't be there (a plugin you share with other teams wouldn't carry it either).
 
 1. **Round 0.** Run the starter skill as it is, with a baseline: every case also runs once with no skills, so you see what the skill adds.
    ```bash
    bash lab/module-2-spec-skill/run-evals.sh --baseline
    ```
-   The cases check each spec against the team's criteria in `gates/spec-criteria.md`. The `W/OUT` column in the report is plain Claude. Which criteria do the specs miss? Add them to `spec-writing` and run again (without `--baseline` from here on; it doubles the wait).
-2. **The first new requirement.** A trainer announces it. Run its round first: the skill doesn't know it yet. Add the requirement to `spec-writing` in one or two lines, run again, and compare.
+   The cases check each spec against the team's criteria in `gates/spec-criteria.md`. The `W/OUT` column in the report is plain Claude. Which criteria do the specs miss? Teach them to the skills and run again (without `--baseline` from here on; it doubles the wait).
+2. **The first new requirement.** A trainer brings the situation. Run its round first: the skills don't know it yet. Teach them, your way, run again, and compare.
    ```bash
    bash lab/module-2-spec-skill/run-evals.sh --eval-dir evals-round-1
    ```
-3. **Two more at once.** The trainer announces the next two requirements together. Same loop, one round for both: run it, add a line for each, run it again.
+3. **Two more at once.** The trainer brings the next two situations together. Same loop, one round for both: run it, teach the skills, run it again.
    ```bash
    bash lab/module-2-spec-skill/run-evals.sh --eval-dir evals-round-3
    ```
    Each round's cases also check every earlier requirement, so this run catches it if a new line broke an old one.
-4. **Write an eval yourself.** Pick something your skill should always do (for example, every open question names who must answer it). Add the line to `spec-writing`, then add a case that checks it: copy a case folder from `evals/` into a new `evals-mine/` folder, change `name:` in `case.yaml`, and add a grader file in `graders/` (copy one of the `req-*.md` files and change the requirement). Run it once:
+4. **Write an eval yourself.** Pick something your skill should always do (for example, every open question names who must answer it). Teach it to the skills, then add a case that checks it: copy a case folder from `evals/` into a new `evals-mine/` folder, change `name:` in `case.yaml`, and add a grader file in `graders/` (copy one of the `req-*.md` files and change the requirement). Run it once:
    ```bash
    bash lab/module-2-spec-skill/run-evals.sh --eval-dir evals-mine
    ```

@@ -12,20 +12,25 @@ Nobody will answer questions. Most of what the build has to get right is written
 
 ## Steps
 
-1. **Read what's there.** The ticket and everything it links to, then `ops/` and `docs/vendors/`. Use Claude to help, and check what it tells you against the files.
-2. **Write the intent.** Ask Claude for `intent/<ticket>/intent.md`; the team's `intent-writing` skill ([`.claude/skills/intent-writing/`](../../.claude/skills/intent-writing/SKILL.md)) gives the shape. Answer its open questions from the files.
-3. **Write the spec.** Ask Claude for `intent/<ticket>/spec.md`; the `spec-writing` skill says what a spec here covers. Read it critically: it's the only thing the builder will get.
-4. **Build it, hands off.** Commit the spec. Start a fresh session (`/clear`, or a new terminal) on a new branch and give it one instruction: *"Implement intent/<ticket>/spec.md."* Don't answer its questions with anything the spec doesn't say, and don't steer. Let it run until it says it's done.
-5. **Commit the build.** The agent usually leaves its work uncommitted. Commit everything on the build branch (`git add -A && git commit -m "<ticket> build"`), so you can compare later builds against this one.
-6. **Score it.** In your own terminal, not in Claude, run the trainers' hidden checks for your ticket:
+1. **Get to a spec, your way.** Pick an approach. What matters is where you end up: a committed `intent/<ticket>/spec.md` that a fresh agent can build from with nothing else. Some ways to get there:
+   - **Straight through.** Have Claude read the ticket, what it links to, `ops/` and `docs/vendors/`. Then use the team's skills: [`intent-writing`](../../.claude/skills/intent-writing/SKILL.md) for `intent/<ticket>/intent.md`, then `spec-writing` for `spec.md`.
+   - **Interview.** Ask Claude to interview you about the ticket, one question at a time, and go and find each answer in the repo before it writes anything.
+   - **Plan mode.** Explore and draft in plan mode (Shift+Tab). When you approve, have it write the spec, then clear the context so the build starts fresh.
+   - Anything else you'd do at work.
+
+   Whichever you pick, check what Claude tells you against the files, and read the spec as the only thing the builder will get.
+2. **Build it, hands off.** Commit the spec. Start a fresh session (`/clear`, or a new terminal) on a new branch and give it one instruction: *"Implement intent/<ticket>/spec.md."* Don't answer its questions with anything the spec doesn't say, and don't steer. Let it run until it says it's done.
+3. **Commit the build.** The agent usually leaves its work uncommitted. Commit everything on the build branch (`git add -A && git commit -m "<ticket> build"`), so you can compare later builds against this one.
+4. **Score it.** In your own terminal, not in Claude, run the trainers' hidden checks for your ticket:
    ```bash
    npm run score ENG-118
    ```
    You get one line per rule, passed or failed, and no test code. It takes a few seconds. Claude isn't allowed to run it: the build has to stand on the spec alone.
-7. **Find the hole.** For each failure, find the rule behind it in the repo, then look at your spec: was the rule missing, vague, or there and ignored by the build? Some rules aren't written down anywhere you could read. Those are the ones to talk about most.
+5. **Find the hole.** For each failure, find the rule behind it in the repo, then look at your spec: was the rule missing, vague, or there and ignored by the build? Some rules aren't written down anywhere you could read. Those are the ones to talk about most.
 
 ## What to notice
 
 - How many failures were spec holes, and how many were the model?
+- Which approach did you pick, and what did it find that another might have missed? Compare with someone who chose differently.
 - Where were the rules you missed? In the ticket, a linked file, somewhere the ticket didn't point, the vendor docs, or nowhere at all?
 - Could you tell whether the build was done without the hidden suite? (That is module 3.)

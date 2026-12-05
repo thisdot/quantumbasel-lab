@@ -17,7 +17,8 @@ ablation=(--ablation none)
 if [ "${1:-}" = "--baseline" ]; then ablation=(); shift; fi
 mkdir -p "$plugin/.claude-plugin" "$plugin/skills"
 echo '{ "name": "team-skills", "version": "0.0.0" }' > "$plugin/.claude-plugin/plugin.json"
-cp -R .claude/skills/intent-writing .claude/skills/spec-writing "$plugin/skills/"
+# Every skill in .claude/skills/, with any reference files in its folder.
+cp -R .claude/skills/. "$plugin/skills/"
 shopt -s nullglob
 # Round 0 and the trigger cases live here; rounds 1-3 live with the trainers'
 # material, because they grade rules module 1 asks you to find for yourself.
