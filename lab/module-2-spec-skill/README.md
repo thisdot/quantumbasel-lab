@@ -24,13 +24,21 @@ The organization's requirements will change while you work. A trainer will annou
    bash lab/module-2-spec-skill/run-evals.sh --baseline
    ```
    The cases check each spec against the team's criteria in `gates/spec-criteria.md`. The `W/OUT` column in the report is plain Claude. Which criteria do the specs miss? Add them to `spec-writing` and run again (without `--baseline` from here on; it doubles the wait).
-2. **Each new requirement.** Run its round first: the skill doesn't know it yet. Add the requirement to `spec-writing` in one or two lines, run again, and compare.
+2. **The first new requirement.** A trainer announces it. Run its round first: the skill doesn't know it yet. Add the requirement to `spec-writing` in one or two lines, run again, and compare.
    ```bash
    bash lab/module-2-spec-skill/run-evals.sh --eval-dir evals-round-1
    ```
-   Then run the earlier rounds again. Did your edit change anything else?
-3. While you iterate, run one ticket: add `--case ENG-118`.
-4. **Write an eval yourself.** Pick something your skill should always do (for example, every open question names who must answer it) and add a case for it. Copy a case folder from `evals/` into a new `evals-mine/` folder, change `name:` in `case.yaml`, and add a grader file in `graders/` (copy one of the `req-*.md` files and change the requirement). Run it with `--eval-dir evals-mine`.
+3. **Two more at once.** The trainer announces the next two requirements together. Same loop, one round for both: run it, add a line for each, run it again.
+   ```bash
+   bash lab/module-2-spec-skill/run-evals.sh --eval-dir evals-round-3
+   ```
+   Each round's cases also check every earlier requirement, so this run catches it if a new line broke an old one.
+4. **Write an eval yourself.** Pick something your skill should always do (for example, every open question names who must answer it). Add the line to `spec-writing`, then add a case that checks it: copy a case folder from `evals/` into a new `evals-mine/` folder, change `name:` in `case.yaml`, and add a grader file in `graders/` (copy one of the `req-*.md` files and change the requirement). Run it once:
+   ```bash
+   bash lab/module-2-spec-skill/run-evals.sh --eval-dir evals-mine
+   ```
+
+While you iterate, add `--case ENG-118` to run one ticket instead of three.
 
 Each run takes about 3 minutes. The script exits with an error whenever a case doesn't pass; that's expected before you've added a requirement. Open the HTML report it prints (in `results/`) to see each grader's verdict. A judge sometimes flips on the same spec: if one requirement fails once after passing, run it again before you change the skill.
 

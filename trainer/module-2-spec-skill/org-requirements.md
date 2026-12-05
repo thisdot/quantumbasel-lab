@@ -2,7 +2,7 @@
 
 Module 2 extends the starter `spec-writing` skill attendees used in module 1. It **informs** spec writing: it tells Claude what our organization needs from every spec. It doesn't judge or block. The point is standardizing what gets considered in every spec, whoever writes it, not catching what an LLM would miss.
 
-Run it like a dungeon master. Attendees start with the starter skill as it is (round 0). Then, one at a time, a trainer announces a new organization requirement. Attendees run that round's evals first (the skill doesn't know it yet, so specs miss it), add the requirement to the skill, and run again: every spec the skill writes now covers it.
+Run it like a dungeon master. Attendees start with the starter skill as it is (round 0). Then a trainer announces round 1's card alone. Attendees run `evals-round-1` first (the skill doesn't know it yet, so specs miss it), add the requirement to the skill, and run again: every spec the skill writes now covers it. Then announce rounds 2 and 3 together; attendees do the same loop once with `evals-round-3`, which checks all three cards. (`evals-round-2` still exists if you have time to run the cards one at a time.)
 
 Read each card out as written. Don't hint at wording for the skill; that's theirs.
 
