@@ -25,6 +25,13 @@ WT="$HOME/qb-m2demo/$STAMP"; BRANCH="m2demo/$STAMP"; LOG="$WT.log"
 mkdir -p "$(dirname "$WT")" "$LOG"
 git -C "$REPO" worktree add -q -b "$BRANCH" "$WT" HEAD
 EVAL="lab/module-2-spec-skill/evals-demo"
+# The team's skills as a shared plugin repo would hold them: skills/ at the top.
+# (Claude Code protects .claude/ from unattended edits, so the demo edits this copy.)
+cp -R "$WT/.claude/skills" "$WT/skills"
+# The case to test with: a copy of ENG-131 with its graders cleared, for Claude to fill.
+cp -R "$WT/lab/module-2-spec-skill/evals/ENG-131" "$WT/$EVAL-tmp"; mkdir -p "$WT/$EVAL"; mv "$WT/$EVAL-tmp" "$WT/$EVAL/ENG-131"
+rm -f "$WT/$EVAL/ENG-131/graders/"req-*.md
+sed -i.bak 's/^name: .*/name: demo-ENG-131/' "$WT/$EVAL/ENG-131/case.yaml" && rm -f "$WT/$EVAL/ENG-131/case.yaml.bak"
 secs() { echo $(( $(date +%s) - $1 )); }
 agent() { # $1 stage name, $2 prompt file, $3 tools
   local prompt t0 rc
@@ -38,7 +45,7 @@ agent() { # $1 stage name, $2 prompt file, $3 tools
 }
 evals() { # $1 red|green
   local t0; t0=$(date +%s)
-  (cd "$WT" && bash lab/module-2-spec-skill/run-evals.sh --eval-dir evals-demo) 2>&1 | tee "$LOG/eval-$1.txt" || true
+  (cd "$WT" && SKILLS_DIR=skills bash lab/module-2-spec-skill/run-evals.sh --eval-dir evals-demo) 2>&1 | tee "$LOG/eval-$1.txt" || true
   echo "eval-$1 $(secs "$t0")" >> "$LOG/times"
 }
 
@@ -47,7 +54,7 @@ show_md "$HERE/situation.md"
 pause
 
 banner "2. Claude writes the grader first" "test first: no skill change yet"
-agent 1-grader "$HERE/prompts/1-grader.md" "Read,Glob,Grep,Write,Edit,Bash(cp -R lab/module-2-spec-skill/*),Bash(mkdir *),Bash(ls*),Bash(rm $EVAL/*),Bash(rm -f $EVAL/*)"
+agent 1-grader "$HERE/prompts/1-grader.md" "Read,Glob,Grep,Write"
 
 banner "3. You review the grader" "does it check what the situation needs? would a weak spec fail?"
 cat "$WT/$EVAL/ENG-131/graders/req-rollout.md" 2>/dev/null || echo "(no grader was written)"
@@ -59,11 +66,10 @@ pause
 
 banner "5. Claude changes the skill" "until the grader passes"
 agent 2-skill "$HERE/prompts/2-skill.md" "Read,Glob,Grep,Write,Edit"
-git -C "$WT" add -N .claude >/dev/null 2>&1 || true
-git -C "$WT" diff -- .claude | tee "$LOG/skill.diff"
+diff -ru "$WT/.claude/skills" "$WT/skills" | tee "$LOG/skill.diff" || true
 pause
 
-banner "6. Run it again: green" "same grader, changed skill"
+banner "6. Run it again" "same grader, changed skill"
 evals green
 
 echo

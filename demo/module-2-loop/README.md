@@ -14,10 +14,12 @@ bash demo/module-2-loop/run.sh
 
 Live, about 6–8 minutes: two `claude -p` sessions and two eval runs on one ticket. Press Enter between steps. It needs Claude Code signed in (subscription, `ANTHROPIC_API_KEY` unset) and works in a throwaway worktree under `~/qb-m2demo/<time>`; nothing is pushed. It prints the time of each step at the end, and the clean-up command. Every run differs; if the grader Claude writes is weak, that's a good moment for step 3.
 
+The demo edits a copy of the team skills in `skills/` at the top of the worktree, the way a shared plugin repo holds them, because Claude Code won't let an unattended session edit `.claude/`. The script prepares the test case (a copy of ENG-131 with its graders cleared) so Claude only writes the grader.
+
 ## On stage
 
 1. **The situation (30 s).** Read it aloud. "This is how requirements reach you: a story, not a rule. What does it mean for every spec from now on?"
-2. **Claude writes the grader (1 min).** Test first: no skill change yet. It copies a case and writes one grader for the situation.
+2. **Claude writes the grader (1 min).** Test first: no skill change yet. It writes one grader for the situation into a prepared case.
 3. **Review the grader (1 min).** The human's job. Ask: does it check what the situation needs? Would a spec that ignores it fail? Would a spec that covers it pass?
 4. **Red (1 min).** The starter skill doesn't know it, so the spec misses it.
 5. **Claude changes the skill (1 min).** Point at what changed and where: one org-wide line, nothing about this ticket.
