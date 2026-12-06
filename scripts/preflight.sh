@@ -83,7 +83,7 @@ fi
 
 # The same features module 2's evals use: a scaffold script, a skill, a Write grant.
 if [ "$skip_eval" -eq 1 ]; then
-  warn "Skipped the claude plugin eval smoke test (--skip-eval)" "Run npm run preflight without it once before the training"
+  warn "Skipped the claude plugin eval smoke test (--skip-eval)" "Run npm run preflight without it once before you start the exercises"
 elif ! command -v claude >/dev/null; then
   :   # already reported above
 elif [ "$fails" -gt 0 ]; then
@@ -102,7 +102,7 @@ fi
 
 echo
 if [ "$fails" -eq 0 ]; then
-  printf '\033[32mAll checks passed. See you in Arlesheim.\033[0m\n'
+  printf "\033[32mAll checks passed. You're ready for the lab.\033[0m\n"
 else
   printf "\033[31m%d check(s) failed.\033[0m Fix them, or use the devcontainer (see the README).\n" "$fails"
   exit 1

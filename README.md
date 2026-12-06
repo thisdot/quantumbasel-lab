@@ -4,7 +4,7 @@ The lab repo for the two-day Claude Code training at QuantumBasel (8–9 Decembe
 
 Everything here runs on your laptop through your own Claude Code seat. There are **no API keys**, no cloud services and no network calls: Stripe, Mailchimp, the queue and even time are faked inside one Node process.
 
-## Before the training
+## Get set up
 
 ```bash
 git clone https://github.com/thisdot/quantumbasel-lab
