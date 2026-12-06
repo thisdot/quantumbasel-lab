@@ -13,7 +13,21 @@
       "Bash(git config *core.hooksPath*)",
       "Bash(npm run score*)",
       "Bash(*scripts/score.sh*)",
-      "Bash(*trainer/*)"
+      "Bash(*trainer/*)",
+      "Edit(/lab/module-2-spec-skill/run-evals.sh)",
+      "Edit(/.claude/settings.json)"
     ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "allowUnsandboxedCommands": false,
+    "excludedCommands": [
+      "bash lab/module-2-spec-skill/run-evals.sh*"
+    ],
+    "filesystem": {
+      "allowRead": [
+        "./fakes"
+      ]
+    }
   }
 }

@@ -12,7 +12,7 @@ cd quantumbasel-lab
 npm run preflight
 ```
 
-You need macOS, Node 20+, git 2.31+, and Claude Code 2.1.269 or newer, signed in. The preflight checks all of it and tells you how to fix anything red. `npm run preflight -- --with-eval` also runs a one-case `claude plugin eval` to prove evals work on your machine (one short model call).
+You need macOS, Node 20+, git 2.31+, and Claude Code 2.1.269 or newer, signed in. Run Claude Code in a terminal (the VS Code terminal is fine) rather than the extension's chat panel: the exercises use `!` to run commands yourself, which only the terminal version has. The preflight checks all of it and tells you how to fix anything red. `npm run preflight -- --with-eval` also runs a one-case `claude plugin eval` to prove evals work on your machine (one short model call).
 
 ### If your machine won't cooperate
 
