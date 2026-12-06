@@ -89,11 +89,14 @@ elif ! command -v claude >/dev/null; then
 elif [ "$fails" -gt 0 ]; then
   warn "Skipped the claude plugin eval smoke test until the checks above pass" "Fix them, then run npm run preflight again"
 else
-  echo "  Running a one-case claude plugin eval (one short model call, about a minute)..."
+  # In a terminal the progress line is replaced by the result; in a log it stays, aligned with the rest.
+  if [ -t 1 ]; then printf '  \033[2m…\033[0m Running a one-case claude plugin eval (one short model call, about a minute)'
+  else printf '  … Running a one-case claude plugin eval (one short model call, about a minute)\n'; fi
+  clear_line() { [ -t 1 ] && printf '\r\033[K'; return 0; }
   if claude plugin eval lab/preflight-plugin --runs 1 --ablation none --no-publish --trust-plugin --scaffold --allow-tools Write >/tmp/lab-preflight-eval.log 2>&1; then
-    ok "claude plugin eval works on this machine"
+    clear_line; ok "claude plugin eval works on this machine"
   else
-    bad "claude plugin eval failed" "See /tmp/lab-preflight-eval.log; if it mentions managed settings, tell the trainers"
+    clear_line; bad "claude plugin eval failed" "See /tmp/lab-preflight-eval.log; if it mentions managed settings, tell the trainers"
   fi
 fi
 
