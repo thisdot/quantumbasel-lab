@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
 # Preflight for the QuantumBasel Claude Code lab.
 # Run from the repo root:  npm run preflight   (or: bash scripts/preflight.sh)
-# Add --with-eval to also run a one-case `claude plugin eval` smoke test
-# (one short model call on your account, a few cents of usage).
+# Ends with a one-case `claude plugin eval` smoke test: one short model call on
+# your Claude seat, about a minute. Add --skip-eval for a quick rerun without it.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+
+skip_eval=0
+for arg in "$@"; do
+  case "$arg" in
+    --skip-eval) skip_eval=1 ;;
+    --with-eval) ;;   # the old flag: the eval now runs by default
+    *) echo "Unknown option $arg (use --skip-eval to skip the eval smoke test)" >&2; exit 2 ;;
+  esac
+done
 
 fails=0
 ok()   { printf '  \033[32m✓\033[0m %s\n' "$1"; }
@@ -21,7 +30,7 @@ case "$(uname -s)" in
   Linux)  ok "Linux"
           command -v bwrap >/dev/null && command -v socat >/dev/null \
             && ok "bubblewrap and socat (sandbox)" \
-            || bad "bubblewrap/socat missing (needed for the Bash sandbox in evals)" "sudo apt-get install -y bubblewrap socat";;
+            || warn "bubblewrap/socat missing (the lab's evals don't need them; only evals that grant Bash do)" "If you want them: sudo apt-get install -y bubblewrap socat";;
   *)      bad "Unsupported OS $(uname -s)" "Use the devcontainer (see README)";;
 esac
 
@@ -41,7 +50,7 @@ fi
 
 if command -v claude >/dev/null; then
   v=$(claude --version 2>/dev/null | awk '{print $1}')
-  version_ge "$v" 2.1.269 && ok "Claude Code $v" || bad "Claude Code $v is older than 2.1.269 (plugin evals and mocks)" "claude update"
+  version_ge "$v" 2.1.269 && ok "Claude Code $v" || bad "Claude Code $v is older than 2.1.269, which module 2 needs for claude plugin eval" "claude update"
   if claude auth status 2>/dev/null | grep -q '"loggedIn": *true'; then
     ok "Signed in to Claude Code"
   else
@@ -63,7 +72,7 @@ fi
 if [ "$(git config core.hooksPath 2>/dev/null)" = ".githooks" ]; then
   ok "git hooks installed (checks run on every commit and push)"
 else
-  bad "git hooks not installed" "Run: npm run hooks"
+  warn "git hooks not installed (they run the checks on every commit and push)" "Run: npm run hooks"
 fi
 
 if npx --no-install tsc -p tsconfig.json --noEmit >/dev/null 2>&1 && npx --no-install vitest run >/dev/null 2>&1; then
@@ -72,9 +81,16 @@ else
   bad "Lab app tests failed" "Run npm run ci to see why"
 fi
 
-if [ "${1:-}" = "--with-eval" ] && command -v claude >/dev/null; then
-  echo "Running a one-case plugin eval (one short model call)..."
-  if claude plugin eval lab/preflight-plugin --runs 1 --ablation none --no-publish --trust-plugin --allow-tools "Bash(node --version)" >/tmp/lab-preflight-eval.log 2>&1; then
+# The same features module 2's evals use: a scaffold script, a skill, a Write grant.
+if [ "$skip_eval" -eq 1 ]; then
+  warn "Skipped the claude plugin eval smoke test (--skip-eval)" "Run npm run preflight without it once before the training"
+elif ! command -v claude >/dev/null; then
+  :   # already reported above
+elif [ "$fails" -gt 0 ]; then
+  warn "Skipped the claude plugin eval smoke test until the checks above pass" "Fix them, then run npm run preflight again"
+else
+  echo "  Running a one-case claude plugin eval (one short model call, about a minute)..."
+  if claude plugin eval lab/preflight-plugin --runs 1 --ablation none --no-publish --trust-plugin --scaffold --allow-tools Write >/tmp/lab-preflight-eval.log 2>&1; then
     ok "claude plugin eval works on this machine"
   else
     bad "claude plugin eval failed" "See /tmp/lab-preflight-eval.log; if it mentions managed settings, tell the trainers"
