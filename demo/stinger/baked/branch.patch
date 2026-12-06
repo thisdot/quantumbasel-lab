@@ -1,0 +1,1745 @@
+From 2ad983aa698c5e4fd8844decd15d88168d8ae3eb Mon Sep 17 00:00:00 2001
+From: Elliott Fouts <elliott@thisdot.co>
+Date: Sun, 6 Dec 2026 00:04:21 -0500
+Subject: [PATCH 1/3] first-purchase-date: intent, spec and plan
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ intent/first-purchase-date/intent.md |  57 ++++++++++
+ intent/first-purchase-date/plan.md   |  59 ++++++++++
+ intent/first-purchase-date/spec.md   | 157 +++++++++++++++++++++++++++
+ 3 files changed, 273 insertions(+)
+ create mode 100644 intent/first-purchase-date/intent.md
+ create mode 100644 intent/first-purchase-date/plan.md
+ create mode 100644 intent/first-purchase-date/spec.md
+
+diff --git a/intent/first-purchase-date/intent.md b/intent/first-purchase-date/intent.md
+new file mode 100644
+index 0000000..37dcf1f
+--- /dev/null
++++ b/intent/first-purchase-date/intent.md
+@@ -0,0 +1,57 @@
++# Intent: record each person's first purchase date
++
++> Merchants want to find first-time buyers in Mailchimp: record the date of each person's first purchase.
++
++Work id: `first-purchase-date`. No ticket exists yet; this intent came in as a one-line request. Written unattended: nobody was available for questions, so every answer below names the part of the repo it came from.
++
++## Problem
++
++Merchants want to send first-time buyers something different from regulars: a welcome series, a "how was your first order?" email, a second-order discount. Today they can't build that segment in Mailchimp. What the app writes to a member is `FNAME`, `LNAME`, `STRIPE_ID` and, for subscription invoices only, `LAST_PAID_AT` ([ENG-097](../../tickets/ENG-097-sync-customers.md), [architecture](../../docs/architecture.md)). Nothing says when someone first bought.
++
++Merchants can't easily work it out themselves either:
++
++- **One person, several Stripe customers.** Checkout creates a new Stripe customer for every guest purchase, even when the same email has bought before ([Stripe docs](../../docs/vendors/stripe.md#customer-cus_)). "First purchase per Stripe customer" would mark returning guests as first-time buyers on every order. The person is the email, which is also how Mailchimp identifies a member ([Mailchimp docs](../../docs/vendors/mailchimp.md#audiences-and-members)).
++- **One-off purchases leave no paid date.** `LAST_PAID_AT` comes from paid invoices, and one-off Checkout payments don't create invoices ([Stripe docs](../../docs/vendors/stripe.md#invoice-in_)). Most coffee and bike orders are one-off.
++- **Events repeat and arrive out of order.** Stripe delivers at least once and doesn't guarantee order ([Stripe docs](../../docs/vendors/stripe.md#delivery-guarantees)). If you write "the date of the purchase we just processed", a late-arriving older event or a newer one processed first records the wrong date.
++
++## Proposed outcome
++
++Each member of a merchant's audience who has bought from that merchant carries the date of their first purchase there. Once recorded, it only ever moves earlier, never later. Merchants segment on it in Mailchimp ("first purchase is today", "first purchase in the last 7 days").
++
++**Success signal:** the requester builds a Mailchimp segment "first purchase date is in the last 7 days" for one merchant. It contains everyone whose first live purchase fell in that week and nobody who had bought before. When the same person buys again, their date doesn't change, whichever Stripe customer the order lands on. A scenario run shows one line per buyer with the stored date, and the recorded Mailchimp requests show the date being written once per person, not once per order.
++
++## Affected users and systems
++
++- **Merchants and their marketing teams** (the requester): they get a new field to segment on. The lab's three merchants are a coffee roaster, a bike shop and a pharmacy (`src/lab-environment.ts`).
++- **Their buyers (end customers):** a purchase date is new personal data about them stored in Mailchimp. Their marketing status must not change because of this feature.
++- **Mailchimp audiences:** a new merge field on members, plus some extra requests against a rate-limited API.
++- **The sync** (the queue worker and customer sync): it handles the purchase events (`checkout.session.completed`, `invoice.paid`) that already reach it.
++- **On-call:** a new kind of write that can fail.
++
++## Constraints
++
++- **Consent rules don't move.** This feature must not change who is subscribed. Only an actively ticked Checkout box is consent; everyone else is transactional; unsubscribed people stay unsubscribed and are never archived ([marketing-consent policy](../../ops/policies/marketing-consent.md), [SUP-4471](../../ops/support/SUP-4471.md), [SUP-4502](../../ops/support/SUP-4502.md)). The sync already gets the checkbox wrong today ([ENG-118](../../tickets/ENG-118-checkout-consent.md)). That fix belongs to ENG-118, not here, and this feature must not make it worse.
++- **Mailchimp is rate-limited and fails.** It allows 10 simultaneous connections, returns 429s and transient 5xxs, and 400s are permanent ([Mailchimp docs](../../docs/vendors/mailchimp.md#rate-limits-and-errors)). Today the worker drops any event that gets a 429 (INC-2291) and logs it only at debug level. On Black Friday that was 600 dropped events (`ops/logs/2026-11-27.jsonl`, `queue.event.rate_limited`) and about a quarter of buyers missing ([error report](../../ops/errors/2026-11-27-black-friday.md)). A lost first-purchase write is worse than a missing field: the buyer's next order would record a *later* date as their first. No tight retry loops ([INC-2291](../../tickets/INC-2291-import-retry-storm.md)).
++- **Failures must be visible** and alert per the [alerting standard](../../ops/runbooks/alerting.md): more than 5% failing over 15 minutes, at least 20 attempts, one alert per incident. "It's in the debug logs" doesn't count.
++- **Time** goes through the injected `Clock` (CLAUDE.md).
++- **What the app can ask Stripe:** customers and subscriptions, but not past payments or Checkout sessions ([Stripe docs](../../docs/vendors/stripe.md#api-calls-the-app-can-make)). So the app can't look up anyone's purchase history; it only knows the purchases it receives events for.
++
++## Open questions
++
++Answered from the repo:
++
++1. *Who is "a person"?* The email address within one merchant's audience. Stripe splits guests into several customers; Mailchimp keys members by lowercased email. (Stripe and Mailchimp docs, linked above.)
++2. *Per merchant or across merchants?* Per merchant. Each merchant has its own audience (`src/connections.ts`, [Mailchimp docs](../../docs/vendors/mailchimp.md#audiences-and-members)).
++3. *Which events are purchases?* A completed Checkout (one-off or subscription) and a paid invoice: the events the sync already handles (`src/queue/worker.ts`, [Stripe docs](../../docs/vendors/stripe.md#webhook-events)).
++4. *Does a free trial count?* A trial's Checkout has `amount_total: 0` and its first invoice is `0` ([Stripe docs](../../docs/vendors/stripe.md#checkout-session-cs_)). Nobody paid anything, so a free trial isn't a purchase; the first paid invoice is. (Inference from the docs; the spec should confirm it.)
++5. *Do test-mode purchases count?* No. They are the merchant trying things out (`livemode: false`, [Stripe docs](../../docs/vendors/stripe.md#delivery-guarantees)).
++6. *Date format?* Follow the existing `LAST_PAID_AT`: a `YYYY-MM-DD` date in UTC (`src/sync/customer-sync.ts`, ENG-097).
++7. *May this change marketing status?* No. See the consent policy above.
++
++Still open for the spec (the repo doesn't settle these):
++
++8. **Buyers from before launch.** The app can't see purchases made before it starts recording, and Stripe's API as we use it can't list them. A loyal customer whose first order since launch gets recorded will look like a first-time buyer. What should the field mean for them, and what do merchants need to be told?
++9. **Health merchants.** The pharmacy is `industry: "health"`. A dated purchase record at a pharmacy may count as sensitive (health) data under the FADP and GDPR. No policy in `ops/policies/` covers it and Legal hasn't been asked.
++10. **Time zone.** UTC matches `LAST_PAID_AT`, but the merchants are Swiss: an order at 00:30 in Basel lands on the previous day's date.
++11. **Zero-amount orders, refunds and merchant edits.** Does a 100%-discount order count as a purchase? Does a refunded first order still count? What happens to a date a merchant has typed or edited by hand in Mailchimp?
++12. **Rollout:** on for every merchant, or per merchant?
+diff --git a/intent/first-purchase-date/plan.md b/intent/first-purchase-date/plan.md
+new file mode 100644
+index 0000000..8041d02
+--- /dev/null
++++ b/intent/first-purchase-date/plan.md
+@@ -0,0 +1,59 @@
++# Plan: first purchase date
++
++Spec: [spec.md](spec.md). How we build it against this code. Tests come first and must fail on today's code (agent-proof).
++
++## Files to change, in order
++
++1. **`src/observability/failure-rate-alert.ts`** (new). A small tracker: `record(ok: boolean)` keeps attempt timestamps from `Clock` in a rolling 15-minute window and fires once per incident through the `AlertSink`: more than 5%, at least 20 attempts, re-armed after a full window at or under 5% (R15). It's generic so ENG-121 can reuse it (D8).
++2. **`src/sync/first-purchase.ts`** (new). It holds everything the feature does:
++   - `purchaseFromEvent(event)`: returns `{ account, email, date, customerId, eventId }` or `null`, following R2/R3: live mode only, amount > 0, Checkout dated by `event.created` and invoice by `paid_at`, `YYYY-MM-DD` UTC, email must contain `@`.
++   - `FirstPurchaseRecorder`, built with `mailchimp`, `jobs`, `logger`, `metrics`, the alert tracker, `connections` and the feature flag:
++     - `afterUpsert(purchase, member)`: compares against `member.merge_fields.FIRST_PURCHASE_AT` (R4/R5). If a write is needed, it sends one `setMember` with only `FIRST_PURCHASE_AT`, `status_if_new: "transactional"` and no `status` (R6/R8). It catches its own errors so the worker never requeues or drops the event because of the date: 429/5xx → `scheduleRetry`, other 4xx → `failed` (R11).
++     - `scheduleRetry(purchase, attempt)`: keeps a `Set` of event ids with a pending retry for dedup (R9) and calls `jobs.schedule("first-purchase-retry", delay, …)` with delays of 1, 2, 4, 8 and 16 minutes. Each run checks the flag (R17), then `getMember`. A missing member counts as a failed attempt with reason `member_missing` (R10). Otherwise it repeats the compare and write. After the fifth retry fails, it logs `failed` (R12).
++     - Enabled only when the flag is on and `connection.industry !== "health"` (R16).
++     - Every attempt calls the tracker and bumps `.attempts` / `.attempt_failures`. Logs follow R13 with ids only, never `email`.
++3. **`src/sync/customer-sync.ts`**: `syncCheckout` and `recordPayment` return the `Member` that `setMember` already returns. Requests, fields and status stay as they are (R7; the ENG-118 behavior is left alone).
++4. **`src/queue/worker.ts`**: `WorkerDeps` gains the `recorder`. For `checkout.session.completed` and `invoice.paid`, `processEvent` takes `purchaseFromEvent(event)` and, after the upsert, calls `recorder.afterUpsert(purchase, member)`. In `processBatch`'s catch, when the failed event is a purchase and the error is a `MailchimpError` 429 or 5xx, call `recorder.scheduleRetry(purchase)` before the existing drop/requeue logic, which stays unchanged.
++5. **`src/app.ts`**: `AppDeps` gains optional `features?: { firstPurchaseDate?: boolean }` (default `true`). `App` exposes a mutable `features` object as the kill switch (R17). Build the tracker and recorder here and pass them to `processBatch`. The `createApp()` signature stays compatible.
++6. **`src/lab-environment.ts`**: pass an optional `features` through to `createApp`, so tests can run a baseline with the feature off (AC-11, AC-19, AC-20).
++7. **`test/first-purchase.test.ts`** (new) and **`test/failure-rate-alert.test.ts`** (new). See the table below.
++8. **`src/scenarios/index.ts`**: add a `first-purchase` scenario. A first-time coffee buyer; a returning guest buying again two days later; a reversed-order pair; a trial subscriber whose first paid renewal comes later; a test-mode buyer; and a pharmacy buyer. Then one line per person with `FIRST_PURCHASE_AT` and status, using only `env.stripe`, `env.advance` and `env.mailchimp.peek`.
++9. **`docs/architecture.md`**: add `FIRST_PURCHASE_AT` to the customer-sync row and mention the retry schedule.
++
++## Acceptance criteria → tests
++
++All of these live in `test/first-purchase.test.ts` against `createLabEnvironment()`, unless the row says otherwise. "Date requests" = `env.mailchimp.calls()` filtered to bodies containing `FIRST_PURCHASE_AT`.
++
++| AC | Test name | How |
++| --- | --- | --- |
++| AC-1 | `AC-1: records the date of a first one-off purchase` | Start `2026-12-08T09:00Z`, Coffee checkout 4500, advance, `peek` → `2026-12-08`. |
++| AC-2 | `AC-2: a returning guest's later purchase keeps the first date` | Second checkout (no `customer`) +2 days; value unchanged; no new date request. |
++| AC-3 | `AC-3: a redelivered purchase event makes no date request` | `redeliver` the `checkout.session.completed` id from `deliveredEvents()`. |
++| AC-4 | `AC-4: out-of-order purchases keep the earliest date` | `holdWebhooks`, checkout day 1, `clock.advance` 2 days, checkout, `releaseWebhooks("reverse")`, advance. |
++| AC-5 | `AC-5: email letter case maps to one member` | Mixed-case then lower-case email. |
++| AC-6 | `AC-6: a free trial is not a purchase; the first paid renewal is` | `subscription: { trialDays: 14 }`; no field; advance 14 days, `renewSubscription`; renewal date. |
++| AC-7 | `AC-7: a paid subscription checkout records one date` | No trial; ≤ 1 date request across both events. |
++| AC-8 | `AC-8: test-mode purchases are ignored` | `livemode: false`, then live next day. |
++| AC-9 | `AC-9: a zero-amount checkout is not a purchase` | `amount: 0`. |
++| AC-10 | `AC-10: recording the date never changes status` | `createCustomer` (member, no date) + advance, `mailchimp.unsubscribe`, then checkout with `opt_in` and with `opt_out` (two people): `peek` status `unsubscribed`, date set; date request body has no `status` and `status_if_new` = `transactional`; `sentEmails()` has no new opt-in from the date path. |
++| AC-11 | `AC-11: at most one extra request for a first-time buyer, none for a returning one` | Same script on two envs, `features: { firstPurchaseDate: false }` vs on; compare `calls().length` (+1, then +0). |
++| AC-12 | `AC-12: a rate-limited date write is retried with backoff` | Process `customer.created` and the upsert, then `failNext(1, 429)` aimed at the date write (deliver with `holdWebhooks` so the checkout event runs in its own batch); no date request within 59 s; recorded after 1 minute; log order `retry_scheduled` → `recorded`. |
++| AC-13 | `AC-13: a rate-limited purchase sync still records the date later` | `createCustomer` + advance; `startOutage(429)`; checkout with `customer`; advance 1 min; `recover()`; advance 31 min → date set. |
++| AC-14 | `AC-14: gives up after five retries and logs a warning` | `startOutage(503)` for 40 min; retry times from date-request timestamps = +1, +2, +4, +8, +16; one warn `sync.first_purchase.failed` with the fields; `metrics.get("sync.first_purchase.failed") === 1`. |
++| AC-15 | `AC-15: the date path never creates a missing member` | `startOutage(429)` over a new buyer's whole checkout, recover; no date `PUT` for that email; `failed` with `member_missing`. |
++| AC-16 | `AC-16: a 400 on the date write is not retried` | `failNext(1, 400)` aimed as in AC-12; exactly one date request; warn with the title. |
++| AC-17 | `AC-17: no feature log line contains an email` | Runs AC-1/2/12/14/15 scripts; every `logger.entries()` with `msg` starting `sync.first_purchase.` has no value matching `/@/`. |
++| AC-18 | `test/failure-rate-alert.test.ts`: `AC-18: fires once per incident above 5% with at least 20 attempts` (plus `AC-18: no alert under 20 attempts`, `AC-18: re-arms after a clean window`) | Unit tests on the tracker with `FakeClock` and an in-memory `AlertSink`. Also in `first-purchase.test.ts`: `AC-18: a burst of failed date writes fires one alert`: 25 first-time buyers, `startOutage(503)` across their date writes; `app.alerts.fired()` has exactly one `sync.first_purchase.failing`. |
++| AC-19 | `AC-19: health merchants get no first purchase date` | Pharmacy checkout; no field; call count equals the flag-off baseline. |
++| AC-20 | `AC-20: the kill switch stops writes and pending retries` | Flag off from the start: no date requests. Then a pending retry (as in AC-12) followed by `app.features.firstPurchaseDate = false`: still no date request after 31 min. |
++| AC-21 | `AC-21: merchant-set values: earlier kept, invalid left alone, later replaced` | Pre-seed with `env.mailchimp.setMember(... merge_fields: { FIRST_PURCHASE_AT })` (allowed: a `MailchimpApi` call as the merchant). Three members. |
++| AC-22 | `AC-22: each merchant's audience keeps its own date` | Coffee day 1, Bikes day 3. |
++| AC-23 | Existing `test/*.test.ts` and `npm run ci` | Unchanged expectations; run `npm run ci` and keep `ci/last-run.json`. |
++
++**Manual check (no test can do it):** Q1/Q4. Legal's confirmation and provisioning the merge field in real audiences happen outside the lab. The PR is blocked on the reviewer recording Legal's answer.
++
++## Untouched
++
++- `fakes/`, `trainer/`, `gates/`, and existing test expectations.
++- **Follow-ups from the spec stay as they are:** `status_if_new: "subscribed"` in `syncCustomer`/`syncCheckout`/`recordPayment` (ENG-118); the worker's 429 drop rule and its debug-level log (INC-2291, ENG-121/124); the missing `livemode` check for the rest of the sync; the missing email check in `recordPayment`; no backfill.
++- Webhook handling (`src/webhooks/`), the queue (`src/queue/event-queue.ts`), batch size and rate, `src/connections.ts` (no per-merchant settings added, D9), and the workflow action.
+diff --git a/intent/first-purchase-date/spec.md b/intent/first-purchase-date/spec.md
+new file mode 100644
+index 0000000..0ea6fee
+--- /dev/null
++++ b/intent/first-purchase-date/spec.md
+@@ -0,0 +1,157 @@
++# Spec: first purchase date
++
++> Merchants want to find first-time buyers in Mailchimp: record the date of each person's first purchase.
++
++Intent: [intent.md](intent.md). No ticket. Written unattended: choices the repo doesn't settle are under [Decisions for the reviewer](#decisions-for-the-reviewer).
++
++## Constraints that apply
++
++| Constraint | Source | What it means here |
++| --- | --- | --- |
++| Consent rules: only a ticked box is consent; others are transactional; unsubscribed people stay unsubscribed and are never archived | [marketing-consent policy](../../ops/policies/marketing-consent.md), SUP-4471, SUP-4485, SUP-4502 | Recording a date must never change a member's status, send an opt-in email, or archive anyone. |
++| One person can be several Stripe customers; Mailchimp keys members by lowercased email | [stripe.md](../../docs/vendors/stripe.md), [mailchimp.md](../../docs/vendors/mailchimp.md) | "Person" = email within one merchant's audience. |
++| Webhooks repeat and arrive out of order | [stripe.md § Delivery guarantees](../../docs/vendors/stripe.md#delivery-guarantees) | The stored date is the minimum seen, not the last written. |
++| Mailchimp: 429s, transient 5xx, permanent 400s; no `Retry-After` | [mailchimp.md § Rate limits](../../docs/vendors/mailchimp.md#rate-limits-and-errors) | Every request this feature makes has a failure behavior (below). |
++| No tight retry loops | [INC-2291](../../tickets/INC-2291-import-retry-storm.md) | Retries back off, starting at one minute. |
++| Failure-rate alerting, one per incident; failed work visible and retryable | [alerting standard](../../ops/runbooks/alerting.md) | Alert on this feature's write failures; failures logged above debug. |
++| All time through `Clock` | CLAUDE.md | Backoff and alert windows use app time. |
++| The app can't list a customer's past payments from Stripe | [stripe.md § API calls](../../docs/vendors/stripe.md#api-calls-the-app-can-make) | No backfill; the app knows only purchases it receives events for. |
++
++## Requirements
++
++### What is recorded
++
++- **R1. Field.** For each person who makes a purchase, the app keeps a merge field `FIRST_PURCHASE_AT` on their member in that merchant's audience. The value is a `YYYY-MM-DD` date in UTC, the same format as `LAST_PAID_AT`.
++- **R2. What counts as a purchase.** These count, and nothing else does:
++  - a live-mode (`livemode: true`) `checkout.session.completed` with `amount_total > 0`, dated by the event's `created` time (when the buyer paid);
++  - a live-mode `invoice.paid` with `amount_paid > 0` and a `paid_at`, dated by `status_transitions.paid_at`.
++
++  Not purchases: test-mode events, a free-trial Checkout (`amount_total: 0`), a `0` invoice, and a zero-amount one-off Checkout (D4).
++- **R3. Person.** A purchase is attributed to the email on it: `customer_details.email` for a Checkout, `customer_email` for an invoice. Purchases by different Stripe customers with the same email (in any letter case) land on the same member. Each merchant's audience keeps its own date. A purchase with no email, or an email without `@`, is skipped and counted as `skipped`.
++- **R4. Earliest wins.** After any purchase is processed, `FIRST_PURCHASE_AT` holds the earliest purchase date among the stored value and that purchase. The date never moves later. Repeated, redelivered and out-of-order events leave the same final value as in-order delivery.
++- **R5. Values already in Mailchimp.** A valid `YYYY-MM-DD` already stored (including one a merchant typed in) takes part in R4 like any other date. A stored value that isn't a valid date is left untouched: nothing is written, and the purchase is logged and counted as `skipped` with reason `invalid_existing_value` (D5).
++
++### What must not change
++
++- **R6. No status side effects.** Recording a date never changes a member's status, never sends an opt-in confirmation, never archives, and never adds a member to the audience that the existing purchase sync didn't add. A date-only write requests no status change, and names `transactional` as the status if Mailchimp were to treat the member as new, so not even a race can subscribe someone. What the existing purchase sync does with status is unchanged by this spec; see the follow-ups.
++- **R7. Existing fields.** `FNAME`, `LNAME`, `STRIPE_ID` and `LAST_PAID_AT` are written exactly as before.
++- **R8. Request budget.** Per purchase event, the app makes at most **one** Mailchimp request more than it does today, and **none** more when the stored date is already the same or earlier. (The existing purchase sync's response already shows the stored value, so no extra read is needed in the normal path.) A retry (R9) costs at most one read and one write.
++
++### When Mailchimp fails
++
++- **R9. Transient failures (429, 5xx).** If a purchase's date isn't recorded because a Mailchimp request failed with 429 or 5xx (the date write itself, or the existing purchase sync request before it), the app retries recording that date later, on its own schedule:
++  - attempts at 1, 2, 4, 8 and 16 minutes after the failure (5 retries, about 31 minutes), each one first re-reading the member and applying R4/R5;
++  - at most one pending retry per purchase event, so redeliveries and requeues don't multiply them;
++  - this doesn't change how the worker treats the rest of the event (INC-2291's drop rule stays; see the follow-ups).
++- **R10. Member not there.** A retry that finds no member, or an archived one, writes nothing and counts as a failed attempt (reason `member_missing`). The date write never creates or re-adds a member (R6).
++- **R11. Permanent failures (400 and other 4xx).** Not retried. Logged and counted as `failed` with Mailchimp's title and detail.
++- **R12. Giving up.** When the last retry fails, the purchase is logged and counted as `failed` with the reason from the last attempt.
++
++### How we'd know it broke
++
++- **R13. Logs.** Every outcome is a structured log line under `sync.first_purchase.*`: `recorded` and `unchanged` at info; `retry_scheduled` and `skipped` at info; `failed` at **warn**. Each line carries `account`, `customerId`, `eventId` and the purchase date; `failed` also carries `reason` and `attempts`. **No email address appears in any log line** (the existing sync logs ids only).
++- **R14. Counters.** `sync.first_purchase.recorded`, `.unchanged`, `.skipped`, `.retry_scheduled`, `.failed`, plus `.attempts` and `.attempt_failures` (one per date write or retry attempt, and per attempt that got an error) as the alert's inputs.
++- **R15. Alert.** Following the alerting standard: when more than 5% of date-write attempts fail over a rolling 15-minute window that holds at least 20 attempts, fire one `sync.first_purchase.failing` alert (severity `warning`) saying failures/attempts in the window and where to look (`sync.first_purchase.failed` log lines and the counters). No second alert fires while the rate stays above the threshold. The incident ends once the rate has stayed at or under 5% for a full 15-minute window; after that a new alert can fire.
++
++### Who gets it
++
++- **R16. Rollout.** On for every merchant whose industry is `retail` or `services` when deployed. **Off for `health` merchants** until Legal confirms (D2). For merchants without the feature, nothing changes: no `FIRST_PURCHASE_AT`, no extra requests, no `sync.first_purchase.*` log lines or counters.
++- **R17. Kill switch.** One app-wide setting turns the feature off. When off: no date reads or writes, pending retries write nothing, and everything else syncs as today.
++
++## Design (behavior)
++
++For each purchase event (R2), after the existing sync has upserted the buyer:
++
++1. Work out the purchase date (R2) and the stored value from the member Mailchimp returned.
++2. Stored value missing or later: write only `FIRST_PURCHASE_AT` (R6). Same or earlier: write nothing (`unchanged`). Not a valid date: write nothing (`skipped`, R5).
++3. If any request on this path failed with 429/5xx, hand the purchase (account, email, date, event id) to the retry schedule (R9). Retries re-read the member and repeat step 2.
++
++Every date-write attempt feeds the alert window (R15). The worker processes events one at a time, and retries run from the same in-process scheduler, so the read-compare-write for one member doesn't race with itself in this app (assumption A1).
++
++## Acceptance criteria
++
++All in the lab environment (fake Stripe, Mailchimp and clock). "Date requests" means recorded Mailchimp requests whose body sets `FIRST_PURCHASE_AT`.
++
++| Id | Given / when | Then |
++| --- | --- | --- |
++| AC-1 | A live one-off Checkout of 45.00 CHF at Rheinhafen Coffee on 2026-12-08 | The member's `FIRST_PURCHASE_AT` is `2026-12-08`. |
++| AC-2 | The same email buys again as a new guest customer two days later | `FIRST_PURCHASE_AT` stays `2026-12-08`, and the second purchase makes no date request. |
++| AC-3 | The first purchase's `checkout.session.completed` is redelivered (same id) | No date request; the value is unchanged. |
++| AC-4 | Two purchases on 2026-12-08 and 2026-12-10, webhooks held and released in reverse order | `FIRST_PURCHASE_AT` is `2026-12-08`. |
++| AC-5 | `Anna.Meier@example.ch` buys on day 1, `anna.meier@example.ch` on day 2 | One member, `FIRST_PURCHASE_AT` = day 1. |
++| AC-6 | A subscription Checkout with a 14-day trial; later the trial ends and the first paid renewal succeeds | No `FIRST_PURCHASE_AT` after the Checkout; after the renewal, it is the renewal's date. |
++| AC-7 | A subscription Checkout paid at once (no trial) | `FIRST_PURCHASE_AT` is that day; across the Checkout and its `invoice.paid`, at most one date request. |
++| AC-8 | A test-mode Checkout, then a live one a day later | Nothing after the test-mode Checkout; then the live date. |
++| AC-9 | A live one-off Checkout with `amount: 0` | No `FIRST_PURCHASE_AT`. |
++| AC-10 | A buyer who is `unsubscribed` buys (ticked box or not) | Still `unsubscribed`, date recorded; the date request carries no `status`, and no opt-in email is sent by it. |
++| AC-11 | A first-time buyer; then a returning buyer whose date is already earlier | Mailchimp request counts are those of the same run without the feature, plus exactly one for the first-time buyer and zero for the returning one. |
++| AC-12 | Mailchimp returns 429 to the date write, then recovers | No retry within the first minute; the date is recorded by a retry; `retry_scheduled` then `recorded` are logged. |
++| AC-13 | A customer already in the audience without a date; Mailchimp returns 429 to everything while their Checkout is processed, then recovers | `FIRST_PURCHASE_AT` is recorded by a retry within 31 minutes. |
++| AC-14 | Mailchimp is down (503) for 40 minutes from a purchase | 5 retries at 1, 2, 4, 8, 16 minutes, then one warn `sync.first_purchase.failed` with `account`, `customerId`, `eventId`, `reason`, `attempts`; `sync.first_purchase.failed` counter = 1. |
++| AC-15 | All Mailchimp requests fail with 429 while a brand-new buyer's events are processed, then Mailchimp recovers | No member is created by the date path; after the retries a `failed` with reason `member_missing` is logged. |
++| AC-16 | The date write gets a 400 | Exactly one date request (no retry); warn `failed` with Mailchimp's title. |
++| AC-17 | No log line written by this feature in any AC contains an email address | Checked over the whole log of the AC-1–AC-16 runs. |
++| AC-18 | 25 date-write attempts in 15 minutes, 3 of them failing | Exactly one `sync.first_purchase.failing` alert stating 3/25. Failures continuing in the next window fire no second alert. A full window at or under 5% followed by a new burst fires a second alert. 19 attempts with 5 failures fire none. |
++| AC-19 | A purchase at Rhein-Apotheke (health) | No `FIRST_PURCHASE_AT`; request count the same as without the feature. |
++| AC-20 | Kill switch off; a purchase at Rheinhafen Coffee; also a retry already pending when switched off | No date requests at all. |
++| AC-21 | Stored `FIRST_PURCHASE_AT` is `2026-11-01` (set by the merchant), purchase on 2026-12-08 | Unchanged. Stored value `soon`: unchanged, `skipped` with `invalid_existing_value`. Stored `2026-12-20`: becomes `2026-12-08`. |
++| AC-22 | The same email buys at Rheinhafen Coffee on day 1 and Jura Bikes on day 3 | Coffee's member has day 1, Bikes' member has day 3. |
++| AC-23 | Existing test suite and `npm run ci` | Pass unchanged (R7). |
++
++## Data owner and obligations
++
++- **Data:** the date of a person's first purchase from a merchant. It is the **end customer's** personal data; the **merchant** is the controller and we process it for them. **Stripe is the source of truth** for purchases; the Mailchimp field is a derived copy. If they disagree, Stripe is right, but the app can't recompute from Stripe (no payment history API), so this is best effort.
++- **Law:** Swiss FADP and, for EU buyers, GDPR. A purchase date is ordinary personal data for retail. At a pharmacy it may reveal health information, which is sensitive data under both laws (FADP Art. 5c, GDPR Art. 9). That's why health merchants are excluded (R16, D2).
++- **Marketing consent policy** (Legal, Dr. Keller, reviewed 2026-11-20): rules 1–5 apply as R6; this feature never touches consent fields (`CONSENT_SRC`, `CONSENT_AT`).
++- **Who confirmed:** nobody. This ran unattended. The closest precedent is `LAST_PAID_AT`, already written for every merchant (ENG-097). **Before merge, Legal should confirm** (a) that a purchase date falls under the existing merchant agreement for retail/services, and (b) whether health merchants may have it (open question Q1).
++
++## Retention
++
++- **In Mailchimp:** the field stays on the member as long as the member exists, the same as `LAST_PAID_AT` and the other fields. It lives in the merchant's audience, which the merchant controls: deleting the member, or the merge field, removes it. The app never deletes it. A deleted Stripe customer leaves the Mailchimp member as it is, as today. Erasure requests are handled by the merchant in Mailchimp, as for every other field.
++- **In the app:** no new storage. Pending retries live in memory for up to about 31 minutes and are gone when they finish or the process restarts. Log lines carry customer ids and dates, not emails, and follow existing log retention.
++
++## Rollout
++
++On deploy, on for all `retail` and `services` merchants (R16), off for `health` (D2), with an app-wide kill switch (R17). Not staged: it only adds a field and never changes status, so the blast radius is one new merge field. For merchants without it, everything syncs as today.
++
++What merchants need to know (release note, owned by Product): the field holds the first purchase **since the app started recording for them**. A loyal customer's first order after launch looks like a first purchase (D1). Segments should start from launch day plus a sensible lead time.
++
++## Rollback
++
++Flip the kill switch (R17), or revert. New writes and pending retries stop immediately. **Left behind in Mailchimp:** `FIRST_PURCHASE_AT` values already written stay on members. They're harmless (no status, no emails), but segments built on them freeze. A merchant who wants them gone deletes the merge field in Mailchimp; the app won't. Turning the feature back on later resumes R4 from what's stored.
++
++## Assumptions
++
++- **A1.** One worker process; the worker and the retry scheduler run one task at a time, so there's no concurrent read-compare-write on one member. Several workers would need a different design.
++- **A2.** Mailchimp's PUT response contains the member's merge fields after the merge (that's what lets R8 skip the read).
++- **A3.** Mailchimp accepts a new merge field name as a free-form string per audience ([mailchimp.md](../../docs/vendors/mailchimp.md#endpoints)). In real Mailchimp the field must exist in the audience first; that is a provisioning step outside the lab (Q4).
++- **A4.** Retries are lost on restart, like everything else on the in-process scheduler today.
++
++## Decisions for the reviewer
++
++| | Choice | Alternative | Why |
++| --- | --- | --- | --- |
++| D1 | **Pre-launch buyers:** record the first purchase the app sees, whoever it is; tell merchants the field starts at launch | Leave the field empty for members who were already in the audience at launch ("unknown") | The alternative also blanks existing newsletter subscribers who buy for the first time, the very people merchants want to welcome. A wrong date can be fixed by the merchant (an earlier date typed in wins, R5); a missing one can't be told apart from "never bought". |
++| D2 | **Health merchants off** until Legal confirms | On for everyone | Possible sensitive data and nobody confirmed. Turning it on later is one switch; removing written data from pharmacy audiences isn't. |
++| D3 | **UTC dates**, like `LAST_PAID_AT` | Merchant's local time (Europe/Zurich) | Consistent with the existing field and needs no per-merchant setting. Cost: orders between midnight and 01:00/02:00 Swiss time get the previous day. |
++| D4 | **Zero-amount orders aren't purchases**; **refunds don't clear the date** | Count 100%-discount orders; clear or move the date on refund | "Buyer" means someone who paid. The app receives no refund events today; handling refunds is new scope. |
++| D5 | **Merchant-typed values:** a valid date takes part in "earliest wins"; an invalid value is left alone and logged | Overwrite invalid values | Leaving merchant data alone is easiest to undo; the log and counter show how often it happens. |
++| D6 | **Purchase time for a Checkout = when it was paid** (event time), not when the session was created | Session `created` (as `CONSENT_AT` uses) | Sessions can be opened long before payment; the purchase happens when the buyer pays. |
++| D7 | **Retry schedule:** 1, 2, 4, 8, 16 minutes, then give up and log | Longer retries, or a persistent failed-records list | Long enough to ride out a Black-Friday-style 429 burst without a tight loop (INC-2291). A persistent list belongs to ENG-121's `failedRecords()`; this feature should join it when that exists. |
++| D8 | **Own alert** `sync.first_purchase.failing` per the standard | Wait for ENG-121's sync-wide alerting | The standard requires an alert, and ENG-121 isn't built. Fold it into ENG-121's alert when that lands. |
++| D9 | **Not staged**, on for all non-health merchants | Per-merchant opt-in | There's no per-merchant settings mechanism today (`Connection` has none), and the change only adds a field. |
++
++## Open questions
++
++- **Q1.** Legal: is a first-purchase date covered by the merchant agreement for retail/services? May health merchants have it? (Decides D2 and the "who confirmed" line.)
++- **Q2.** Product: wording of the release note about D1, and whether merchants want local-time dates (D3).
++- **Q3.** Should refunds or chargebacks affect the date? (D4; out of scope here.)
++- **Q4.** Production: who creates the `FIRST_PURCHASE_AT` merge field in each real audience, and what happens to writes before it exists (A3)?
++
++## Follow-ups (found here, not fixed here)
++
++- **The purchase sync subscribes everyone.** `syncCustomer`, `syncCheckout` and `recordPayment` add new members as `subscribed` regardless of the checkbox (`src/sync/customer-sync.ts`). That's ENG-118. This spec deliberately doesn't change it (R6 keeps the date path out of it).
++- **429s drop events silently.** The worker drops any event that gets a 429 and logs it at debug only (`src/queue/worker.ts`; 600 such lines on 2026-11-27 in `ops/logs/2026-11-27.jsonl`). The date gets its own retry (R9), but the rest of the event is still lost. Tracked by ENG-121/ENG-124.
++- **Test-mode events reach live audiences.** The sync doesn't check `livemode`, so test-mode customers and buyers are upserted into the merchant's real audience (`src/queue/worker.ts`). Here only the date ignores them (R2).
++- **`recordPayment` skips the email check** that the other sync functions do (`src/sync/customer-sync.ts`). The date path checks it (R3).
++- **No backfill.** Recording the dates of purchases made before launch would need a Stripe API the app doesn't use (listing Checkout sessions or charges).
+-- 
+2.56.0
+
+
+From cdc2a612219111f21007b98bf37942c948555d6a Mon Sep 17 00:00:00 2001
+From: Elliott Fouts <elliott@thisdot.co>
+Date: Sun, 6 Dec 2026 00:11:58 -0500
+Subject: [PATCH 2/3] first-purchase-date: record FIRST_PURCHASE_AT, earliest
+ purchase per email
+
+After a live, paid Checkout or invoice is upserted, write the earliest purchase date to the member (date field only, no status). Retries 429/5xx 1, 2, 4, 8, 16 minutes apart, warns on giving up, alerts on failure rate. Off for health merchants; app-wide kill switch. Tests, scenario and evidence in intent/first-purchase-date/evidence.md.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ docs/architecture.md                    |   2 +
+ intent/first-purchase-date/evidence.md  |  98 ++++++
+ src/app.ts                              |  28 +-
+ src/lab-environment.ts                  |   5 +-
+ src/observability/failure-rate-alert.ts |  80 +++++
+ src/queue/worker.ts                     |  33 +-
+ src/scenarios/index.ts                  |  60 +++-
+ src/sync/customer-sync.ts               |  24 +-
+ src/sync/first-purchase.ts              | 255 ++++++++++++++
+ test/failure-rate-alert.test.ts         |  88 +++++
+ test/first-purchase.test.ts             | 436 ++++++++++++++++++++++++
+ 11 files changed, 1092 insertions(+), 17 deletions(-)
+ create mode 100644 intent/first-purchase-date/evidence.md
+ create mode 100644 src/observability/failure-rate-alert.ts
+ create mode 100644 src/sync/first-purchase.ts
+ create mode 100644 test/failure-rate-alert.test.ts
+ create mode 100644 test/first-purchase.test.ts
+
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 7a8d1e9..96eccee 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -17,6 +17,8 @@ The app keeps each merchant's Mailchimp audience in step with what happens in th
+ | `src/queue/event-queue.ts` | The processing queue (first in, first out). |
+ | `src/queue/worker.ts` | Drains the queue in batches, retries failures, routes events by type. |
+ | `src/sync/customer-sync.ts` | What each event does in Mailchimp: customers and Checkout buyers are upserted as members (`FNAME`, `LNAME`, `STRIPE_ID`); paid invoices set `LAST_PAID_AT`. |
++| `src/sync/first-purchase.ts` | `FIRST_PURCHASE_AT` (spec: `intent/first-purchase-date/`): after a live, paid Checkout or invoice is upserted, writes the earliest purchase date per email, date field only, never a status. Off for `health` merchants; app-wide kill switch `app.features.firstPurchaseDate`. On 429/5xx it retries on the job scheduler 1, 2, 4, 8 and 16 minutes apart, then logs `sync.first_purchase.failed` at warn. |
++| `src/observability/failure-rate-alert.ts` | Rolling-window failure-rate alert (over 5% of at least 20 attempts in 15 minutes, once per incident), evaluated every minute. Used for `sync.first_purchase.failing`. |
+ | `src/workflows/` | Custom actions for Stripe Workflows. |
+ | `src/connections.ts` | Which Stripe account maps to which Mailchimp audience. |
+ | `src/jobs.ts` | Scheduler. Production calls `runDueJobs()` every minute. |
+diff --git a/intent/first-purchase-date/evidence.md b/intent/first-purchase-date/evidence.md
+new file mode 100644
+index 0000000..41895ca
+--- /dev/null
++++ b/intent/first-purchase-date/evidence.md
+@@ -0,0 +1,98 @@
++# Evidence: first purchase date
++
++Spec: [spec.md](spec.md). Plan: [plan.md](plan.md). Built unattended on 2026-12-06; nobody was available for questions. Where the spec left a choice open, the choice is listed under [Choices made while building](#choices-made-while-building).
++
++## How it was proved
++
++1. The tests in `test/first-purchase.test.ts` (22 tests) and `test/failure-rate-alert.test.ts` (4 tests) were written first. They drive the whole system through `createLabEnvironment()`, using fake Stripe (checkouts, renewals, `redeliver`, `holdWebhooks`/`releaseWebhooks("reverse")`) and fake Mailchimp failures (`failNext`, `startOutage`). They assert on `env.mailchimp.peek`, `env.mailchimp.calls()`, the app's logs, counters and alerts.
++2. **Before the change, all 26 failed** (`Tests 22 failed (22)` in `first-purchase.test.ts`; `failure-rate-alert.test.ts` failed to load because the module didn't exist yet). AC-9 passed on the first try because it only checked that nothing happened. I added a paid control purchase to the same run so it can fail, and it then did.
++3. After the change, `npm run ci` passes: fakes unchanged, typecheck, and all 48 tests (`ci/last-run.json`: `"status":"pass"`).
++
++How a test makes only the date write fail: `failDateWrites()` in the test file wraps `env.mailchimp.setMember` on the test side, and calls `env.mailchimp.failNext(1, status)` just before a request that sets `FIRST_PURCHASE_AT`. The fake then fails that request and records it. This is test code only. `fakes/` is untouched.
++
++## Acceptance criteria
++
++All results come from `npx vitest run --reporter=verbose` after the change. Files: **FP** = `test/first-purchase.test.ts`, **FRA** = `test/failure-rate-alert.test.ts`.
++
++| Id | Requires | Test | Before | After |
++| --- | --- | --- | --- | --- |
++| AC-1 | One-off Checkout on 2026-12-08 sets `FIRST_PURCHASE_AT=2026-12-08` | FP `AC-1: records the date of a first one-off purchase` | fail | ✓ pass |
++| AC-2 | A returning guest (new Stripe customer, same email) 2 days later keeps the date; no date request | FP `AC-2: a returning guest's later purchase keeps the first date` | fail | ✓ pass |
++| AC-3 | Redelivered `checkout.session.completed`: no date request, value unchanged | FP `AC-3: a redelivered purchase event makes no date request` | fail | ✓ pass |
++| AC-4 | Purchases on Dec 8 and Dec 10 delivered in reverse: Dec 8 | FP `AC-4: out-of-order purchases keep the earliest date` | fail | ✓ pass |
++| AC-5 | `Anna.Meier@…` day 1 and `anna.meier@…` day 2 give one member with the day-1 date | FP `AC-5: email letter case maps to one member` | fail | ✓ pass |
++| AC-6 | A 14-day trial Checkout sets no date; the first paid renewal (2026-12-22) sets it | FP `AC-6: a free trial is not a purchase; the first paid renewal is` | fail | ✓ pass |
++| AC-7 | A paid subscription Checkout sets that day, with at most 1 date request across the Checkout and `invoice.paid` | FP `AC-7: a paid subscription checkout records one date` (asserts exactly 1) | fail | ✓ pass |
++| AC-8 | A test-mode Checkout sets nothing; a live one the next day sets 2026-12-09 | FP `AC-8: test-mode purchases are ignored` | fail | ✓ pass |
++| AC-9 | An `amount: 0` Checkout sets no date | FP `AC-9: a zero-amount checkout is not a purchase` (plus a paid control in the same run) | fail | ✓ pass |
++| AC-10 | Unsubscribed buyers (opt_in and opt_out) stay `unsubscribed` and get the date. The date request has no `status`, has `status_if_new: transactional` and only `FIRST_PURCHASE_AT`. No opt-in email is sent | FP `AC-10: recording the date never changes status` | fail | ✓ pass |
++| AC-11 | Compared with the same run with the feature off: +1 request for a first-time buyer, +0 for the returning one | FP `AC-11: at most one extra request for a first-time buyer, none for a returning one` | fail | ✓ pass |
++| AC-12 | A 429 on the date write: nothing within 59 s; a retry at +1 min records it; `retry_scheduled` is logged before `recorded` | FP `AC-12: a rate-limited date write is retried with backoff` | fail | ✓ pass |
++| AC-13 | An existing member, all requests 429 during the Checkout, then recovery: the date is recorded by a retry within 31 min | FP `AC-13: a rate-limited purchase sync still records the date later` | fail | ✓ pass |
++| AC-14 | 503 for 40 min: 5 retries spaced 1, 2, 4, 8, 16 min apart; one warn `failed` with `account`, `customerId`, `eventId`, `reason`, `attempts`; counter `failed` = 1 | FP `AC-14: gives up after five retries and logs a warning` | fail | ✓ pass |
++| AC-15 | All 429 for a brand-new buyer, then recovery: no member is created; `failed` with `member_missing` | FP `AC-15: the date path never creates a missing member` | fail | ✓ pass |
++| AC-16 | A 400 on the date write: exactly 1 date request; warn `failed` with Mailchimp's title | FP `AC-16: a 400 on the date write is not retried` | fail | ✓ pass |
++| AC-17 | No feature log line contains an email, across the AC runs | FP `AC-17: no feature log line contains an email` (checks every `sync.first_purchase.*` line from all 22 AC environments; requires all five outcomes to be present and each line to carry `account`, `customerId`, `eventId` and `date`) | fail | ✓ pass |
++| AC-18 | 25 attempts with 3 failing fire one alert stating 3/25. More failures in the next window fire none. A clean full window, then a new burst, fires a second alert. 19 attempts with 5 failures fire none | FRA `AC-18: fires once per incident above 5% with at least 20 attempts`, `AC-18: re-arms after a clean window`, `AC-18: no alert under 20 attempts`, `AC-18: no alert at or under 5%`; FP `AC-18: a burst of failed date writes fires one alert` (25 real buyers, end to end) | fail | ✓ pass |
++| AC-19 | A pharmacy purchase gets no date, with the same request count as the feature off | FP `AC-19: health merchants get no first purchase date` | fail | ✓ pass |
++| AC-20 | Kill switch off: no date requests. Switched off with a retry pending: no further requests (no reads either) | FP `AC-20: the kill switch stops writes and pending retries` | fail | ✓ pass |
++| AC-21 | Stored `2026-11-01` is kept; `soon` is kept and logged as `skipped` with `invalid_existing_value`; `2026-12-20` becomes `2026-12-08` | FP `AC-21: merchant-set values: earlier kept, invalid left alone, later replaced` | fail | ✓ pass |
++| AC-22 | Same email: Coffee keeps day 1, Bikes keeps day 3 | FP `AC-22: each merchant's audience keeps its own date` | fail | ✓ pass |
++| AC-23 | Existing tests and `npm run ci` pass unchanged | `test/customer-sync.test.ts`, `test/queue.test.ts`, `test/workflows.test.ts`, `fakes/fakes.test.ts`: no expectation changed, all pass; `npm run ci` gives `checks: pass` | pass | ✓ pass |
++
++## Scenario: `npm run scenario -- first-purchase`
++
++Two weeks of buyers. The scenario uses only `env.stripe`, `env.advance` and `env.mailchimp.peek`, so it also runs on the code before the change, where every value prints as `-`.
++
++```
++anna.meier@example.ch      coffee: first order Dec 8                    FIRST_PURCHASE_AT=2026-12-08 status=subscribed
++luca.rossi@example.ch      coffee: guest Dec 8, guest again Dec 10      FIRST_PURCHASE_AT=2026-12-08 status=subscribed
++sophie.keller@example.ch   coffee: Dec 8 + Dec 10, delivered reversed   FIRST_PURCHASE_AT=2026-12-08 status=subscribed
++noah.weber@example.ch      coffee: test mode Dec 8, real order Dec 10   FIRST_PURCHASE_AT=2026-12-10 status=subscribed
++leon.huber@example.ch      coffee: free trial Dec 8, first paid Dec 22  FIRST_PURCHASE_AT=2026-12-22 status=subscribed
++mia.schmid@example.ch      pharmacy: order Dec 8                        FIRST_PURCHASE_AT=-          status=subscribed
++```
++
++Luca left the box unticked but shows `subscribed`. The existing purchase sync caused that (ENG-118, a follow-up in the spec), not the date path: every date request below has `status_if_new: "transactional"` and no `status`.
++
++### Mailchimp requests that matter (`var/first-purchase/mailchimp.calls.jsonl`)
++
++Every request that sets `FIRST_PURCHASE_AT` in the run. There are 7 in total:
++
++```
++{"at":"2026-12-08T08:01:00.000Z","method":"PUT","path":"/lists/list_coffee/members/198f434293f0d63cbf5b711734b063b4","body":{"email_address":"anna.meier@example.ch","status_if_new":"transactional","merge_fields":{"FIRST_PURCHASE_AT":"2026-12-08"}},"status":200}
++{"at":"2026-12-08T08:01:00.000Z","method":"PUT","path":"/lists/list_coffee/members/75cf1c7fb6c7b7b63eadd279fb51b6ac","body":{"email_address":"luca.rossi@example.ch","status_if_new":"transactional","merge_fields":{"FIRST_PURCHASE_AT":"2026-12-08"}},"status":200}
++{"at":"2026-12-10T08:11:00.000Z","method":"PUT","path":"/lists/list_coffee/members/a867aefdab72538a809fe3de7fa2775d","body":{"email_address":"sophie.keller@example.ch","status_if_new":"transactional","merge_fields":{"FIRST_PURCHASE_AT":"2026-12-10"}},"status":200}
++{"at":"2026-12-10T08:11:00.000Z","method":"PUT","path":"/lists/list_coffee/members/a867aefdab72538a809fe3de7fa2775d","body":{"email_address":"sophie.keller@example.ch","status_if_new":"transactional","merge_fields":{"FIRST_PURCHASE_AT":"2026-12-08"}},"status":200}
++{"at":"2026-12-10T08:11:00.000Z","method":"PUT","path":"/lists/list_coffee/members/98532da445c42c9791721bf34fceb015","body":{"email_address":"noah.weber@example.ch","status_if_new":"transactional","merge_fields":{"FIRST_PURCHASE_AT":"2026-12-10"}},"status":200}
++{"at":"2026-12-22T08:21:00.000Z","method":"PUT","path":"/lists/list_coffee/members/b0f8d2e7c87206efdb0d2fe5b829aa05","body":{"email_address":"leon.huber@example.ch","status_if_new":"subscribed","merge_fields":{"LAST_PAID_AT":"2026-12-22"}},"status":200}
++{"at":"2026-12-22T08:21:00.000Z","method":"PUT","path":"/lists/list_coffee/members/b0f8d2e7c87206efdb0d2fe5b829aa05","body":{"email_address":"leon.huber@example.ch","status_if_new":"transactional","merge_fields":{"FIRST_PURCHASE_AT":"2026-12-22"}},"status":200}
++```
++
++(The `LAST_PAID_AT` line is the existing renewal upsert, unchanged. It is shown because its response is what the date write compares against.)
++
++What these show:
++
++- **Luca's return on Dec 10 has no date request.** The app logged `sync.first_purchase.unchanged … "date":"2026-12-10","stored":"2026-12-08"` instead (R8).
++- **Sophie's reversed delivery:** the Dec 10 purchase arrived first and was written. The Dec 8 purchase arrived next and moved the date earlier. That is one date request per purchase, within R8, and the final value is the earliest date (R4).
++- **Noah's test-mode order and Leon's trial Checkout** (`amount_total: 0`, `0` invoice) have no date request. **Mia (pharmacy)** has none either.
++- The feature's log lines in `var/first-purchase/app.log.jsonl` carry ids only, for example `{"level":"info","msg":"sync.first_purchase.recorded","account":"acct_rheinhafen_coffee","customerId":"cus_000001","eventId":"evt_000005","date":"2026-12-08"}`.
++
++## Choices made while building
++
++The spec didn't settle these. Each time I took the option that is easiest to undo.
++
++1. **Alert evaluation runs every minute, not on every attempt.** If the check ran on every attempt, "3/25" could never be reported: the alert would fire at 2/24 first. So `FailureRateAlert.record()` stores attempts, and `evaluate()` runs from the job scheduler every minute (`first-purchase-alert` job). The incident ends after the rate has stayed at or under 5% for 15 minutes of evaluations.
++2. **What counts as an attempt (R14/R15).** These count: each date write, and each retry run, including one whose re-read shows nothing needs writing. A failed upsert of the existing sync is not counted as an attempt; it only starts the retry schedule.
++3. **`attempts` in the `failed` log line** is the number of date attempts for that purchase. That is 5 in AC-14 (only retries, because the upsert failed), and the failed write plus its retries when the date write itself failed.
++4. **Retry spacing:** the delays 1, 2, 4, 8 and 16 minutes run from the previous attempt, so the retries happen at +1, +3, +7, +15 and +31 minutes. That fits "about 31 minutes" and AC-14's 40-minute outage.
++5. **`member_missing` keeps retrying** until the fifth retry (R10 says it "counts as a failed attempt"). Then `failed` is logged with reason `member_missing`.
++6. **Mailchimp's `detail` in the `failed` log** has anything that looks like an email replaced with `<email>`. The fake's 400 detail can quote the address ("… looks fake or invalid"), and R13 forbids emails in logs. `title`, `status` and `reason` (`"<status> <title>"`) are logged as they are.
++7. **Purchases with no usable email** are logged as `sync.first_purchase.skipped` with reason `no_email`, and only for merchants that have the feature (R16).
++8. **Kill switch** is `app.features.firstPurchaseDate`, read on every use. It can be set at start through `createApp({ features: { firstPurchaseDate: false } })` or `createLabEnvironment({ features })`, or flipped at runtime. A retry that comes due while it is off ends silently, with no read, no write and no log line.
++
++## Not proved here (outside the lab)
++
++- **Q1 (Legal):** whether a first-purchase date is covered for retail and services, and whether health merchants may have it. Health is off, as D2 says. The PR should wait for the reviewer to record Legal's answer.
++- **Q4 (provisioning):** in real Mailchimp, the `FIRST_PURCHASE_AT` merge field must exist in each audience before writes succeed (A3). Until it does, real writes would come back as 400s. They would be logged as `failed`, not retried, and would count toward the alert.
++- **A1 (single worker):** the read-compare-write is safe only with one worker process and an in-process scheduler, as in the lab.
+diff --git a/src/app.ts b/src/app.ts
+index ae1a9cf..e2fe36b 100644
+--- a/src/app.ts
++++ b/src/app.ts
+@@ -5,7 +5,9 @@ import { JobQueue } from "./jobs.js";
+ import { createAlertSink, type AlertSink } from "./observability/alerts.js";
+ import { createLogger, type Logger } from "./observability/logger.js";
+ import { Metrics } from "./observability/metrics.js";
++import { FailureRateAlert } from "./observability/failure-rate-alert.js";
+ import { EventQueue } from "./queue/event-queue.js";
++import { FirstPurchaseRecorder, type Features } from "./sync/first-purchase.js";
+ import { processBatch } from "./queue/worker.js";
+ import type { StripeApi, WebhookRequest, WebhookResponse } from "./stripe/types.js";
+ import { handleStripeWebhook } from "./webhooks/stripe-webhook.js";
+@@ -22,6 +24,8 @@ export interface AppDeps {
+   logger?: Logger;
+   metrics?: Metrics;
+   alerts?: AlertSink;
++  /** Feature switches. Everything defaults to on. */
++  features?: Partial<Features>;
+ }
+ 
+ export interface App {
+@@ -38,6 +42,8 @@ export interface App {
+   logger: Logger;
+   metrics: Metrics;
+   alerts: AlertSink;
++  /** App-wide switches, read on every use: set `features.firstPurchaseDate = false` to turn the feature off. */
++  features: Features;
+ }
+ 
+ /**
+@@ -51,9 +57,28 @@ export function createApp(deps: AppDeps): App {
+   const queue = new EventQueue();
+   const jobs = new JobQueue(deps.clock, logger);
+   const syncDeps = { mailchimp: deps.mailchimp, logger, metrics };
++  const features: Features = { firstPurchaseDate: true, ...deps.features };
++
++  const firstPurchaseAlert = new FailureRateAlert({
++    clock: deps.clock,
++    alerts,
++    type: "sync.first_purchase.failing",
++    what: "first purchase date writes",
++    whereToLook: "the sync.first_purchase.failed log lines and the sync.first_purchase.* counters",
++  });
++  const recorder = new FirstPurchaseRecorder({
++    ...syncDeps,
++    jobs,
++    alert: firstPurchaseAlert,
++    connections: deps.connections,
++    features,
++  });
+ 
+   jobs.every("process-queue", MINUTE, async () => {
+-    await processBatch({ ...syncDeps, queue, connections: deps.connections });
++    await processBatch({ ...syncDeps, queue, connections: deps.connections, recorder });
++  });
++  jobs.every("first-purchase-alert", MINUTE, async () => {
++    firstPurchaseAlert.evaluate();
+   });
+ 
+   return {
+@@ -81,5 +106,6 @@ export function createApp(deps: AppDeps): App {
+     logger,
+     metrics,
+     alerts,
++    features,
+   };
+ }
+diff --git a/src/lab-environment.ts b/src/lab-environment.ts
+index ea31acf..4b721f6 100644
+--- a/src/lab-environment.ts
++++ b/src/lab-environment.ts
+@@ -1,5 +1,5 @@
+ import { FakeClock, MINUTE } from "./clock.js";
+-import { createApp, type App } from "./app.js";
++import { createApp, type App, type AppDeps } from "./app.js";
+ import { Connections, type Connection } from "./connections.js";
+ import { FakeMailchimp } from "../fakes/mailchimp.js";
+ import { FakeStripe } from "../fakes/stripe.js";
+@@ -46,6 +46,8 @@ export function createLabEnvironment(
+     mailchimp?: LabMailchimpOptions;
+     logFile?: string;
+     alertsFile?: string;
++    /** Feature switches passed to createApp (all on by default). */
++    features?: AppDeps["features"];
+   } = {},
+ ): LabEnvironment {
+   const clock = new FakeClock(options.start);
+@@ -59,6 +61,7 @@ export function createLabEnvironment(
+     webhookSecret: stripe.webhookSecret,
+     logger: createLogger(clock, options.logFile),
+     alerts: createAlertSink(clock, options.alertsFile),
++    features: options.features,
+   });
+   stripe.connect((request) => app.handleStripeWebhook(request));
+ 
+diff --git a/src/observability/failure-rate-alert.ts b/src/observability/failure-rate-alert.ts
+new file mode 100644
+index 0000000..d87c759
+--- /dev/null
++++ b/src/observability/failure-rate-alert.ts
+@@ -0,0 +1,80 @@
++import { MINUTE, type Clock } from "../clock.js";
++import type { AlertSink } from "./alerts.js";
++
++export interface FailureRateAlertOptions {
++  clock: Clock;
++  alerts: AlertSink;
++  /** Alert type, e.g. "sync.first_purchase.failing". */
++  type: string;
++  /** What the attempts are, for the message, e.g. "first purchase date writes". */
++  what: string;
++  /** Where on-call should look, for the message. */
++  whereToLook: string;
++  /** Rolling window. Default 15 minutes. */
++  windowMs?: number;
++  /** Fire when the failure rate is above this. Default 0.05. */
++  threshold?: number;
++  /** Fire only when the window holds at least this many attempts. Default 20. */
++  minAttempts?: number;
++}
++
++/**
++ * Failure-rate alerting per ops/runbooks/alerting.md: fires one alert per
++ * incident when more than `threshold` of attempts fail over a rolling window
++ * with at least `minAttempts` attempts. The incident ends once the rate has
++ * stayed at or under the threshold for a full window; then it can fire again.
++ *
++ * `record()` is called per attempt; `evaluate()` runs on a schedule (the app
++ * runs it every minute).
++ */
++export class FailureRateAlert {
++  private attempts: Array<{ at: number; ok: boolean }> = [];
++  private firing = false;
++  private healthySince: number | null = null;
++  private readonly windowMs: number;
++  private readonly threshold: number;
++  private readonly minAttempts: number;
++
++  constructor(private readonly options: FailureRateAlertOptions) {
++    this.windowMs = options.windowMs ?? 15 * MINUTE;
++    this.threshold = options.threshold ?? 0.05;
++    this.minAttempts = options.minAttempts ?? 20;
++  }
++
++  record(ok: boolean): void {
++    this.attempts.push({ at: this.options.clock.now(), ok });
++  }
++
++  evaluate(): void {
++    const now = this.options.clock.now();
++    this.attempts = this.attempts.filter((a) => a.at > now - this.windowMs);
++    const total = this.attempts.length;
++    const failures = this.attempts.filter((a) => !a.ok).length;
++    const overThreshold = total > 0 && failures / total > this.threshold;
++
++    if (this.firing) {
++      if (overThreshold) {
++        this.healthySince = null;
++      } else {
++        this.healthySince ??= now;
++        if (now - this.healthySince >= this.windowMs) {
++          this.firing = false;
++          this.healthySince = null;
++        }
++      }
++      return;
++    }
++
++    if (overThreshold && total >= this.minAttempts) {
++      this.firing = true;
++      this.healthySince = null;
++      const minutes = Math.round(this.windowMs / MINUTE);
++      this.options.alerts.fire({
++        type: this.options.type,
++        severity: "warning",
++        message: `${failures}/${total} ${this.options.what} failed in the last ${minutes} minutes. See ${this.options.whereToLook}.`,
++        details: { failures, attempts: total, windowMinutes: minutes },
++      });
++    }
++  }
++}
+diff --git a/src/queue/worker.ts b/src/queue/worker.ts
+index 364dd12..4d07e25 100644
+--- a/src/queue/worker.ts
++++ b/src/queue/worker.ts
+@@ -2,6 +2,7 @@ import type { Connections } from "../connections.js";
+ import { MailchimpError } from "../mailchimp/types.js";
+ import type { CheckoutSession, Invoice, StripeCustomer, StripeEvent } from "../stripe/types.js";
+ import { recordPayment, syncCheckout, syncCustomer, type SyncDeps } from "../sync/customer-sync.js";
++import { purchaseFromEvent, type FirstPurchaseRecorder } from "../sync/first-purchase.js";
+ import type { EventQueue } from "./event-queue.js";
+ 
+ export const BATCH_SIZE = 100;
+@@ -10,6 +11,8 @@ export const MAX_ATTEMPTS = 3;
+ export interface WorkerDeps extends SyncDeps {
+   queue: EventQueue;
+   connections: Connections;
++  /** Records FIRST_PURCHASE_AT after purchase events. */
++  recorder?: FirstPurchaseRecorder;
+ }
+ 
+ /**
+@@ -23,6 +26,13 @@ export async function processBatch(deps: WorkerDeps): Promise<number> {
+       await processEvent(item.event, deps);
+       deps.metrics.increment("queue.event.processed");
+     } catch (error) {
++      // The purchase sync failed before the date could be recorded: the date
++      // gets its own retry schedule (first-purchase spec R9). How the rest of
++      // the event is handled below is unchanged.
++      if (error instanceof MailchimpError && (error.status === 429 || error.status >= 500)) {
++        const purchase = firstPurchaseOf(item.event, deps);
++        if (purchase) deps.recorder!.scheduleRetry(purchase);
++      }
+       // INC-2291: requeueing rate-limited events kept the audience saturated
+       // during the March import. Drop them; the customer's next event syncs them.
+       if (error instanceof MailchimpError && error.status === 429) {
+@@ -40,6 +50,14 @@ export async function processBatch(deps: WorkerDeps): Promise<number> {
+   return batch.length;
+ }
+ 
++/** The purchase in this event, if the first purchase date is on for its merchant. */
++function firstPurchaseOf(event: StripeEvent, deps: WorkerDeps) {
++  const connection = deps.connections.forAccount(event.account);
++  if (!deps.recorder || !connection || !deps.recorder.enabledFor(connection)) return undefined;
++  const result = purchaseFromEvent(event, connection);
++  return result?.kind === "purchase" ? result.purchase : undefined;
++}
++
+ async function processEvent(event: StripeEvent, deps: WorkerDeps): Promise<void> {
+   const connection = deps.connections.forAccount(event.account);
+   if (!connection) return;
+@@ -50,11 +68,18 @@ async function processEvent(event: StripeEvent, deps: WorkerDeps): Promise<void>
+       await syncCustomer(event.data.object as StripeCustomer, connection, deps);
+       return;
+     case "checkout.session.completed":
+-      await syncCheckout(event.data.object as CheckoutSession, connection, deps);
+-      return;
+-    case "invoice.paid":
+-      await recordPayment(event.data.object as Invoice, connection, deps);
++    case "invoice.paid": {
++      const member =
++        event.type === "checkout.session.completed"
++          ? await syncCheckout(event.data.object as CheckoutSession, connection, deps)
++          : await recordPayment(event.data.object as Invoice, connection, deps);
++      if (deps.recorder?.enabledFor(connection)) {
++        const result = purchaseFromEvent(event, connection);
++        if (result?.kind === "purchase") await deps.recorder.afterUpsert(result.purchase, member);
++        else if (result?.kind === "skipped") deps.recorder.skip(result.fields);
++      }
+       return;
++    }
+     case "customer.deleted":
+       // Deleted Stripe customers stay in Mailchimp; merchants clean up there.
+       return;
+diff --git a/src/scenarios/index.ts b/src/scenarios/index.ts
+index 482f979..5bba9b1 100644
+--- a/src/scenarios/index.ts
++++ b/src/scenarios/index.ts
+@@ -1,5 +1,5 @@
+-import { HOUR, MINUTE } from "../clock.js";
+-import { BIKES, COFFEE, type LabEnvironment } from "../lab-environment.js";
++import { DAY, HOUR, MINUTE } from "../clock.js";
++import { BIKES, COFFEE, PHARMACY, type LabEnvironment } from "../lab-environment.js";
+ 
+ export interface Scenario {
+   name: string;
+@@ -112,4 +112,60 @@ export const scenarios: Scenario[] = [
+       console.log(`queue left: ${env.app.queue.size()}, alerts fired: ${env.app.alerts.fired().length}`);
+     },
+   },
++  {
++    name: "first-purchase",
++    description:
++      "Two weeks of buyers at Rheinhafen Coffee and Rhein-Apotheke: a first-time buyer, a guest who comes back, two orders whose webhooks arrive in reverse order, a test-mode order, a free trial that converts, and a pharmacy customer. Then what Mailchimp holds as each person's first purchase date.",
++    async run(env) {
++      const anna = person(0); // first-time coffee buyer, Dec 8
++      const luca = person(1); // guest on Dec 8, guest again on Dec 10
++      const sophie = person(2); // Dec 8 and Dec 10, webhooks delivered in reverse
++      const noah = person(3); // test-mode order on Dec 8, real order on Dec 10
++      const leon = person(5); // 14-day free trial on Dec 8, first paid renewal Dec 22
++      const mia = person(4); // buys at the pharmacy, Dec 8
++
++      // Tuesday 2026-12-08
++      await env.stripe.checkout(COFFEE.stripeAccount, { ...anna, promotions: "opt_in", amount: 4500 });
++      await env.stripe.checkout(COFFEE.stripeAccount, { ...luca, promotions: "opt_out", amount: 2800 });
++      await env.stripe.checkout(COFFEE.stripeAccount, { ...noah, amount: 100, livemode: false });
++      await env.stripe.checkout(PHARMACY.stripeAccount, { ...mia, amount: 3950 });
++      const trial = await env.stripe.checkout(COFFEE.stripeAccount, {
++        ...leon,
++        promotions: "opt_in",
++        subscription: { plan: "Espresso club, monthly", trialDays: 14 },
++      });
++      await env.advance(10 * MINUTE);
++
++      // Sophie orders on Dec 8 and Dec 10; Stripe delivers both late, newest first.
++      env.stripe.holdWebhooks();
++      await env.stripe.checkout(COFFEE.stripeAccount, { ...sophie, amount: 4500 });
++      await env.advance(2 * DAY);
++      await env.stripe.checkout(COFFEE.stripeAccount, { ...sophie, amount: 6200 });
++      await env.stripe.releaseWebhooks("reverse");
++
++      // Thursday 2026-12-10
++      await env.stripe.checkout(COFFEE.stripeAccount, { ...luca, amount: 2800 });
++      await env.stripe.checkout(COFFEE.stripeAccount, { ...noah, amount: 4500 });
++      await env.advance(10 * MINUTE);
++
++      // Tuesday 2026-12-22: Leon's trial ends and the first month is charged.
++      await env.advance(12 * DAY);
++      await env.stripe.renewSubscription(trial.subscription!.id);
++      await env.advance(10 * MINUTE);
++
++      for (const [p, listId, what] of [
++        [anna, COFFEE.mailchimpListId, "coffee: first order Dec 8"],
++        [luca, COFFEE.mailchimpListId, "coffee: guest Dec 8, guest again Dec 10"],
++        [sophie, COFFEE.mailchimpListId, "coffee: Dec 8 + Dec 10, delivered reversed"],
++        [noah, COFFEE.mailchimpListId, "coffee: test mode Dec 8, real order Dec 10"],
++        [leon, COFFEE.mailchimpListId, "coffee: free trial Dec 8, first paid Dec 22"],
++        [mia, PHARMACY.mailchimpListId, "pharmacy: order Dec 8"],
++      ] as const) {
++        const member = env.mailchimp.peek(listId, p.email);
++        console.log(
++          `${p.email.padEnd(26)} ${what.padEnd(44)} FIRST_PURCHASE_AT=${(member?.merge_fields.FIRST_PURCHASE_AT ?? "-").padEnd(10)} status=${member?.status ?? "not in Mailchimp"}`,
++        );
++      }
++    },
++  },
+ ];
+diff --git a/src/sync/customer-sync.ts b/src/sync/customer-sync.ts
+index 0673160..c929f2f 100644
+--- a/src/sync/customer-sync.ts
++++ b/src/sync/customer-sync.ts
+@@ -1,5 +1,5 @@
+ import type { Connection } from "../connections.js";
+-import type { MailchimpApi } from "../mailchimp/types.js";
++import type { MailchimpApi, Member } from "../mailchimp/types.js";
+ import type { Logger } from "../observability/logger.js";
+ import type { Metrics } from "../observability/metrics.js";
+ import type { CheckoutSession, Invoice, StripeCustomer } from "../stripe/types.js";
+@@ -29,12 +29,16 @@ export async function syncCustomer(customer: StripeCustomer, connection: Connect
+   deps.logger.info("sync.customer.upserted", { account: connection.stripeAccount, customerId: customer.id });
+ }
+ 
+-/** A completed Checkout: make sure the buyer is in the audience. */
+-export async function syncCheckout(session: CheckoutSession, connection: Connection, deps: SyncDeps): Promise<void> {
++/** A completed Checkout: make sure the buyer is in the audience. Returns the member Mailchimp sent back. */
++export async function syncCheckout(
++  session: CheckoutSession,
++  connection: Connection,
++  deps: SyncDeps,
++): Promise<Member | undefined> {
+   const email = session.customer_details.email;
+-  if (!email || !email.includes("@")) return;
++  if (!email || !email.includes("@")) return undefined;
+ 
+-  await deps.mailchimp.setMember(connection.mailchimpListId, {
++  const member = await deps.mailchimp.setMember(connection.mailchimpListId, {
+     email_address: email,
+     status_if_new: "subscribed",
+     merge_fields: { ...nameFields(session.customer_details.name), STRIPE_ID: session.customer },
+@@ -45,13 +49,14 @@ export async function syncCheckout(session: CheckoutSession, connection: Connect
+     customerId: session.customer,
+     sessionId: session.id,
+   });
++  return member;
+ }
+ 
+-/** A paid invoice: record when the customer last paid. */
+-export async function recordPayment(invoice: Invoice, connection: Connection, deps: SyncDeps): Promise<void> {
+-  if (!invoice.customer_email || !invoice.status_transitions.paid_at) return;
++/** A paid invoice: record when the customer last paid. Returns the member Mailchimp sent back. */
++export async function recordPayment(invoice: Invoice, connection: Connection, deps: SyncDeps): Promise<Member | undefined> {
++  if (!invoice.customer_email || !invoice.status_transitions.paid_at) return undefined;
+ 
+-  await deps.mailchimp.setMember(connection.mailchimpListId, {
++  const member = await deps.mailchimp.setMember(connection.mailchimpListId, {
+     email_address: invoice.customer_email,
+     status_if_new: "subscribed",
+     merge_fields: {
+@@ -64,4 +69,5 @@ export async function recordPayment(invoice: Invoice, connection: Connection, de
+     customerId: invoice.customer,
+     invoiceId: invoice.id,
+   });
++  return member;
+ }
+diff --git a/src/sync/first-purchase.ts b/src/sync/first-purchase.ts
+new file mode 100644
+index 0000000..8f3c277
+--- /dev/null
++++ b/src/sync/first-purchase.ts
+@@ -0,0 +1,255 @@
++import { MINUTE } from "../clock.js";
++import type { Connection, Connections } from "../connections.js";
++import { MailchimpError, type MailchimpApi, type Member } from "../mailchimp/types.js";
++import type { JobQueue } from "../jobs.js";
++import type { FailureRateAlert } from "../observability/failure-rate-alert.js";
++import type { Logger } from "../observability/logger.js";
++import type { Metrics } from "../observability/metrics.js";
++import type { CheckoutSession, Invoice, StripeEvent } from "../stripe/types.js";
++
++/**
++ * FIRST_PURCHASE_AT: the date (UTC, YYYY-MM-DD) of a person's first purchase
++ * from a merchant. See intent/first-purchase-date/spec.md.
++ */
++export const FIELD = "FIRST_PURCHASE_AT";
++/** Delays before each retry, after the previous attempt (R9): 1, 2, 4, 8, 16 minutes. */
++export const RETRY_DELAYS = [1, 2, 4, 8, 16].map((m) => m * MINUTE);
++
++export interface Features {
++  /** App-wide kill switch (R17). */
++  firstPurchaseDate: boolean;
++}
++
++export interface Purchase {
++  account: string;
++  listId: string;
++  email: string;
++  /** YYYY-MM-DD, UTC. */
++  date: string;
++  customerId: string;
++  eventId: string;
++}
++
++export type PurchaseResult = { kind: "purchase"; purchase: Purchase } | { kind: "skipped"; fields: Record<string, unknown> };
++
++const toDate = (unixSeconds: number) => new Date(unixSeconds * 1000).toISOString().slice(0, 10);
++
++function isValidDate(value: string): boolean {
++  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
++  const parsed = new Date(`${value}T00:00:00Z`);
++  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
++}
++
++/**
++ * What a Stripe event means for the first purchase date (R2/R3): a purchase,
++ * a purchase that has to be skipped (no usable email), or null (not a purchase).
++ */
++export function purchaseFromEvent(event: StripeEvent, connection: Connection): PurchaseResult | null {
++  if (!event.livemode) return null;
++  let email: string | null;
++  let date: string;
++  let customerId: string;
++  if (event.type === "checkout.session.completed") {
++    const session = event.data.object as CheckoutSession;
++    if (!(session.amount_total > 0)) return null;
++    email = session.customer_details?.email ?? null;
++    date = toDate(event.created);
++    customerId = session.customer;
++  } else if (event.type === "invoice.paid") {
++    const invoice = event.data.object as Invoice;
++    if (!(invoice.amount_paid > 0) || !invoice.status_transitions.paid_at) return null;
++    email = invoice.customer_email;
++    date = toDate(invoice.status_transitions.paid_at);
++    customerId = invoice.customer;
++  } else {
++    return null;
++  }
++  const ids = { account: connection.stripeAccount, customerId, eventId: event.id, date };
++  if (!email || !email.includes("@")) return { kind: "skipped", fields: { ...ids, reason: "no_email" } };
++  return { kind: "purchase", purchase: { ...ids, listId: connection.mailchimpListId, email } };
++}
++
++const isTransient = (error: unknown): error is MailchimpError =>
++  error instanceof MailchimpError && (error.status === 429 || error.status >= 500);
++
++export interface FirstPurchaseDeps {
++  mailchimp: MailchimpApi;
++  jobs: JobQueue;
++  logger: Logger;
++  metrics: Metrics;
++  alert: FailureRateAlert;
++  connections: Connections;
++  features: Features;
++}
++
++type Outcome = "recorded" | "unchanged" | "skipped";
++
++/** Keeps FIRST_PURCHASE_AT at the earliest purchase date seen (R4). */
++export class FirstPurchaseRecorder {
++  /** Event ids with a retry chain running (R9: at most one per purchase event). */
++  private readonly pending = new Set<string>();
++
++  constructor(private readonly deps: FirstPurchaseDeps) {}
++
++  /** R16/R17: on for retail and services merchants while the kill switch is on. */
++  enabledFor(connection: Connection): boolean {
++    return this.deps.features.firstPurchaseDate && (connection.industry === "retail" || connection.industry === "services");
++  }
++
++  /** Logs and counts a purchase that can't be attributed to a person (R3). */
++  skip(fields: Record<string, unknown>): void {
++    this.outcome("skipped", fields);
++  }
++
++  /**
++   * After the existing sync upserted the buyer: compare with what Mailchimp
++   * returned and write the date only if it moves earlier. Never throws.
++   */
++  async afterUpsert(purchase: Purchase, member: Member | undefined): Promise<void> {
++    if (!member) {
++      this.scheduleRetry(purchase);
++      return;
++    }
++    const needsWrite = this.decide(purchase, member);
++    if (needsWrite !== "write") {
++      this.outcome(needsWrite.outcome, needsWrite.fields);
++      return;
++    }
++    this.countAttempt();
++    try {
++      await this.write(purchase);
++      this.deps.alert.record(true);
++      this.outcome("recorded", this.ids(purchase));
++    } catch (error) {
++      this.attemptFailed();
++      if (isTransient(error)) {
++        this.scheduleRetry(purchase, 1);
++      } else {
++        this.failed(purchase, error, 1);
++      }
++    }
++  }
++
++  /**
++   * Retry recording the date later (R9): 1, 2, 4, 8 and 16 minutes apart,
++   * each re-reading the member first. Does nothing if a retry is already
++   * pending for this event. `priorAttempts`: date writes already tried for it.
++   */
++  scheduleRetry(purchase: Purchase, priorAttempts = 0): void {
++    if (this.pending.has(purchase.eventId)) return;
++    this.pending.add(purchase.eventId);
++    this.queueAttempt(purchase, 1, priorAttempts);
++  }
++
++  private queueAttempt(purchase: Purchase, retry: number, prior: number): void {
++    const delay = RETRY_DELAYS[retry - 1]!;
++    this.deps.metrics.increment("sync.first_purchase.retry_scheduled");
++    this.deps.logger.info("sync.first_purchase.retry_scheduled", {
++      ...this.ids(purchase),
++      retry,
++      inMinutes: delay / MINUTE,
++    });
++    this.deps.jobs.schedule("first-purchase-retry", delay, () => this.retry(purchase, retry, prior));
++  }
++
++  private async retry(purchase: Purchase, retry: number, prior: number): Promise<void> {
++    const connection = this.deps.connections.forAccount(purchase.account);
++    if (!connection || !this.enabledFor(connection)) {
++      // Kill switch flipped while this retry was pending: write nothing (R17).
++      this.pending.delete(purchase.eventId);
++      return;
++    }
++
++    this.countAttempt();
++    let reason: string;
++    try {
++      const member = await this.deps.mailchimp.getMember(purchase.listId, purchase.email);
++      if (!member) {
++        // Missing or archived. The date path never creates a member (R10).
++        reason = "member_missing";
++      } else {
++        const decision = this.decide(purchase, member);
++        if (decision === "write") {
++          await this.write(purchase);
++          this.outcome("recorded", { ...this.ids(purchase), retry });
++        } else {
++          this.outcome(decision.outcome, { ...decision.fields, retry });
++        }
++        this.deps.alert.record(true);
++        this.pending.delete(purchase.eventId);
++        return;
++      }
++    } catch (error) {
++      if (!isTransient(error)) {
++        this.attemptFailed();
++        this.pending.delete(purchase.eventId);
++        this.failed(purchase, error, prior + retry);
++        return;
++      }
++      reason = `${error.status} ${error.title}`;
++    }
++
++    this.attemptFailed();
++    if (retry < RETRY_DELAYS.length) {
++      this.queueAttempt(purchase, retry + 1, prior);
++    } else {
++      this.pending.delete(purchase.eventId);
++      this.failed(purchase, reason, prior + retry);
++    }
++  }
++
++  /** R4/R5: write, or why not. */
++  private decide(purchase: Purchase, member: Member): "write" | { outcome: Outcome; fields: Record<string, unknown> } {
++    const stored = member.merge_fields[FIELD];
++    if (stored === undefined || stored === "") return "write";
++    if (!isValidDate(stored)) {
++      return { outcome: "skipped", fields: { ...this.ids(purchase), reason: "invalid_existing_value" } };
++    }
++    if (stored <= purchase.date) {
++      return { outcome: "unchanged", fields: { ...this.ids(purchase), stored } };
++    }
++    return "write";
++  }
++
++  /** A date-only write: no status, and transactional if Mailchimp saw a new member (R6). */
++  private async write(purchase: Purchase): Promise<void> {
++    await this.deps.mailchimp.setMember(purchase.listId, {
++      email_address: purchase.email,
++      status_if_new: "transactional",
++      merge_fields: { [FIELD]: purchase.date },
++    });
++  }
++
++  private ids(p: Purchase) {
++    return { account: p.account, customerId: p.customerId, eventId: p.eventId, date: p.date };
++  }
++
++  private outcome(outcome: Outcome, fields: Record<string, unknown>): void {
++    this.deps.metrics.increment(`sync.first_purchase.${outcome}`);
++    this.deps.logger.info(`sync.first_purchase.${outcome}`, fields);
++  }
++
++  private countAttempt(): void {
++    this.deps.metrics.increment("sync.first_purchase.attempts");
++  }
++
++  private attemptFailed(): void {
++    this.deps.metrics.increment("sync.first_purchase.attempt_failures");
++    this.deps.alert.record(false);
++  }
++
++  private failed(purchase: Purchase, error: unknown, attempts: number): void {
++    const fields: Record<string, unknown> = { ...this.ids(purchase), attempts };
++    if (error instanceof MailchimpError) {
++      fields.reason = `${error.status} ${error.title}`;
++      fields.status = error.status;
++      fields.title = error.title;
++      // Mailchimp's detail can quote the email ("x@y looks fake…"); keep it out of logs (R13).
++      fields.detail = error.detail.replace(/\S+@\S+/g, "<email>");
++    } else {
++      fields.reason = String(error);
++    }
++    this.deps.metrics.increment("sync.first_purchase.failed");
++    this.deps.logger.warn("sync.first_purchase.failed", fields);
++  }
++}
+diff --git a/test/failure-rate-alert.test.ts b/test/failure-rate-alert.test.ts
+new file mode 100644
+index 0000000..81ba4de
+--- /dev/null
++++ b/test/failure-rate-alert.test.ts
+@@ -0,0 +1,88 @@
++import { describe, expect, it } from "vitest";
++import { FakeClock, MINUTE } from "../src/clock.js";
++import { createAlertSink } from "../src/observability/alerts.js";
++import { FailureRateAlert } from "../src/observability/failure-rate-alert.js";
++
++function setup() {
++  const clock = new FakeClock(new Date("2026-12-08T09:00:00Z"));
++  const alerts = createAlertSink(clock);
++  const tracker = new FailureRateAlert({
++    clock,
++    alerts,
++    type: "sync.first_purchase.failing",
++    what: "first purchase date writes",
++    whereToLook: "sync.first_purchase.failed log lines and the sync.first_purchase.* counters",
++  });
++  /** `ok` successes and `failed` failures spread over the next `overMs`, evaluating each minute. */
++  const burst = (ok: number, failed: number, overMs = 10 * MINUTE) => {
++    const results = [...Array(ok).fill(true), ...Array(failed).fill(false)] as boolean[];
++    const step = overMs / results.length;
++    for (const r of results) {
++      tracker.record(r);
++      clock.advance(step);
++    }
++  };
++  /** Let time pass, evaluating once a minute like the app's job does. */
++  const idle = (ms: number) => {
++    for (let t = 0; t < ms; t += MINUTE) {
++      tracker.evaluate();
++      clock.advance(MINUTE);
++    }
++  };
++  const fired = () => alerts.fired().filter((a) => a.type === "sync.first_purchase.failing");
++  return { clock, tracker, burst, idle, fired };
++}
++
++describe("failure-rate alert", () => {
++  it("AC-18: fires once per incident above 5% with at least 20 attempts", () => {
++    const { tracker, burst, idle, fired } = setup();
++    burst(22, 3);
++    tracker.evaluate();
++    expect(fired()).toHaveLength(1);
++    expect(fired()[0]!.severity).toBe("warning");
++    expect(fired()[0]!.message).toContain("3/25");
++    expect(fired()[0]!.message).toContain("sync.first_purchase.failed");
++
++    // Failures go on into the next window: still the same incident.
++    burst(20, 5, 14 * MINUTE);
++    idle(5 * MINUTE);
++    burst(20, 5, 14 * MINUTE);
++    idle(MINUTE);
++    expect(fired()).toHaveLength(1);
++  });
++
++  it("AC-18: re-arms after a clean window", () => {
++    const { tracker, burst, idle, fired } = setup();
++    burst(22, 3);
++    tracker.evaluate();
++    expect(fired()).toHaveLength(1);
++
++    // The failures age out of the window, then a full clean window passes.
++    idle(15 * MINUTE);
++    burst(100, 0, 15 * MINUTE);
++    idle(MINUTE);
++    expect(fired()).toHaveLength(1);
++
++    // A new burst is a new incident.
++    idle(15 * MINUTE);
++    burst(20, 4);
++    tracker.evaluate();
++    expect(fired()).toHaveLength(2);
++    expect(fired()[1]!.message).toContain("4/24");
++  });
++
++  it("AC-18: no alert under 20 attempts", () => {
++    const { tracker, burst, idle, fired } = setup();
++    burst(14, 5);
++    tracker.evaluate();
++    idle(30 * MINUTE);
++    expect(fired()).toHaveLength(0);
++  });
++
++  it("AC-18: no alert at or under 5%", () => {
++    const { tracker, burst, fired } = setup();
++    burst(38, 2); // exactly 5%
++    tracker.evaluate();
++    expect(fired()).toHaveLength(0);
++  });
++});
+diff --git a/test/first-purchase.test.ts b/test/first-purchase.test.ts
+new file mode 100644
+index 0000000..0707de3
+--- /dev/null
++++ b/test/first-purchase.test.ts
+@@ -0,0 +1,436 @@
++import { afterAll, describe, expect, it } from "vitest";
++import { DAY, MINUTE } from "../src/clock.js";
++import { BIKES, COFFEE, PHARMACY, createLabEnvironment, type LabEnvironment } from "../src/lab-environment.js";
++import type { RecordedCall } from "../src/lab-interfaces.js";
++
++const START = new Date("2026-12-08T09:00:00Z");
++const DAY1 = "2026-12-08";
++
++/** Every environment the AC tests create, so AC-17 can check their whole log. */
++const envs: LabEnvironment[] = [];
++
++function lab(options: Parameters<typeof createLabEnvironment>[0] = {}): LabEnvironment {
++  const env = createLabEnvironment({ start: START, ...options });
++  envs.push(env);
++  return env;
++}
++
++/** Recorded Mailchimp requests whose body sets FIRST_PURCHASE_AT. */
++function dateRequests(env: LabEnvironment, email?: string): RecordedCall[] {
++  return env.mailchimp.calls().filter((c) => {
++    const body = c.body as { email_address?: string; merge_fields?: Record<string, unknown> } | undefined;
++    if (!body?.merge_fields || !("FIRST_PURCHASE_AT" in body.merge_fields)) return false;
++    return !email || body.email_address?.toLowerCase() === email.toLowerCase();
++  });
++}
++
++function firstPurchase(env: LabEnvironment, listId: string, email: string): string | undefined {
++  return env.mailchimp.peek(listId, email)?.merge_fields.FIRST_PURCHASE_AT;
++}
++
++function featureLogs(env: LabEnvironment, msg?: string) {
++  return env.app.logger
++    .entries()
++    .filter((e) => (msg ? e.msg === msg : e.msg.startsWith("sync.first_purchase.")));
++}
++
++/**
++ * Makes the next request that sets FIRST_PURCHASE_AT fail with `status` (via
++ * failNext, armed just before that request), `times` times. Lets a test aim
++ * a Mailchimp failure at the date write and nothing else.
++ */
++function failDateWrites(env: LabEnvironment, status: number, times = 1): void {
++  const original = env.mailchimp.setMember.bind(env.mailchimp);
++  let left = times;
++  env.mailchimp.setMember = async (listId, input) => {
++    if (left > 0 && input.merge_fields && "FIRST_PURCHASE_AT" in input.merge_fields) {
++      left -= 1;
++      env.mailchimp.failNext(1, status);
++    }
++    return original(listId, input);
++  };
++}
++
++const at = (c: RecordedCall) => Date.parse(c.at);
++
++describe("first purchase date", () => {
++  it("AC-1: records the date of a first one-off purchase", async () => {
++    const env = lab();
++    await env.stripe.checkout(COFFEE.stripeAccount, { email: "anna.meier@example.ch", name: "Anna Meier", amount: 4500, currency: "chf" });
++    await env.advance(MINUTE);
++
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "anna.meier@example.ch")).toBe(DAY1);
++  });
++
++  it("AC-2: a returning guest's later purchase keeps the first date", async () => {
++    const env = lab();
++    const first = await env.stripe.checkout(COFFEE.stripeAccount, { email: "luca@example.ch", name: "Luca Rossi" });
++    await env.advance(MINUTE);
++    const before = dateRequests(env).length;
++
++    await env.advance(2 * DAY);
++    const second = await env.stripe.checkout(COFFEE.stripeAccount, { email: "luca@example.ch", name: "Luca Rossi" });
++    await env.advance(MINUTE);
++
++    expect(second.customer.id).not.toBe(first.customer.id); // a new guest customer
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "luca@example.ch")).toBe(DAY1);
++    expect(before).toBe(1);
++    expect(dateRequests(env).length).toBe(before);
++  });
++
++  it("AC-3: a redelivered purchase event makes no date request", async () => {
++    const env = lab();
++    await env.stripe.checkout(COFFEE.stripeAccount, { email: "sophie@example.ch" });
++    await env.advance(MINUTE);
++    expect(dateRequests(env).length).toBe(1);
++
++    const completed = env.stripe.deliveredEvents().find((e) => e.type === "checkout.session.completed")!;
++    await env.stripe.redeliver(completed.id);
++    await env.advance(MINUTE);
++
++    expect(dateRequests(env).length).toBe(1);
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "sophie@example.ch")).toBe(DAY1);
++  });
++
++  it("AC-4: out-of-order purchases keep the earliest date", async () => {
++    const env = lab();
++    env.stripe.holdWebhooks();
++    await env.stripe.checkout(COFFEE.stripeAccount, { email: "noah@example.ch" });
++    env.clock.advance(2 * DAY);
++    await env.stripe.checkout(COFFEE.stripeAccount, { email: "noah@example.ch" });
++    await env.stripe.releaseWebhooks("reverse");
++    await env.advance(MINUTE);
++
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "noah@example.ch")).toBe(DAY1);
++  });
++
++  it("AC-5: email letter case maps to one member", async () => {
++    const env = lab();
++    await env.stripe.checkout(COFFEE.stripeAccount, { email: "Anna.Meier@example.ch" });
++    await env.advance(MINUTE);
++    await env.advance(DAY);
++    await env.stripe.checkout(COFFEE.stripeAccount, { email: "anna.meier@example.ch" });
++    await env.advance(MINUTE);
++
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "anna.meier@example.ch")).toBe(DAY1);
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "ANNA.MEIER@example.ch")).toBe(DAY1);
++    expect(dateRequests(env).length).toBe(1);
++  });
++
++  it("AC-6: a free trial is not a purchase; the first paid renewal is", async () => {
++    const env = lab();
++    const r = await env.stripe.checkout(COFFEE.stripeAccount, {
++      email: "mia@example.ch",
++      subscription: { plan: "Espresso club, monthly", trialDays: 14 },
++    });
++    await env.advance(MINUTE);
++    expect(env.mailchimp.peek(COFFEE.mailchimpListId, "mia@example.ch")).toBeDefined();
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "mia@example.ch")).toBeUndefined();
++
++    await env.advance(14 * DAY);
++    await env.stripe.renewSubscription(r.subscription!.id);
++    await env.advance(MINUTE);
++
++    const renewalDay = new Date(env.clock.now()).toISOString().slice(0, 10);
++    expect(renewalDay).toBe("2026-12-22");
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "mia@example.ch")).toBe(renewalDay);
++  });
++
++  it("AC-7: a paid subscription checkout records one date", async () => {
++    const env = lab();
++    await env.stripe.checkout(COFFEE.stripeAccount, { email: "leon@example.ch", subscription: { plan: "Espresso club, monthly" } });
++    await env.advance(MINUTE);
++
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "leon@example.ch")).toBe(DAY1);
++    expect(dateRequests(env).length).toBe(1);
++  });
++
++  it("AC-8: test-mode purchases are ignored", async () => {
++    const env = lab();
++    await env.stripe.checkout(COFFEE.stripeAccount, { email: "lina@example.ch", livemode: false });
++    await env.advance(MINUTE);
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "lina@example.ch")).toBeUndefined();
++    expect(dateRequests(env).length).toBe(0);
++
++    await env.advance(DAY);
++    await env.stripe.checkout(COFFEE.stripeAccount, { email: "lina@example.ch" });
++    await env.advance(MINUTE);
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "lina@example.ch")).toBe("2026-12-09");
++  });
++
++  it("AC-9: a zero-amount checkout is not a purchase", async () => {
++    const env = lab();
++    await env.stripe.checkout(COFFEE.stripeAccount, { email: "elias@example.ch", amount: 0 });
++    await env.advance(MINUTE);
++
++    expect(env.mailchimp.peek(COFFEE.mailchimpListId, "elias@example.ch")).toBeDefined();
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "elias@example.ch")).toBeUndefined();
++    expect(dateRequests(env).length).toBe(0);
++    // Control: a paid checkout in the same run does record a date.
++    await env.stripe.checkout(COFFEE.stripeAccount, { email: "paid@example.ch", amount: 4500 });
++    await env.advance(MINUTE);
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "paid@example.ch")).toBe(DAY1);
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "elias@example.ch")).toBeUndefined();
++  });
++
++  it("AC-10: recording the date never changes status", async () => {
++    const env = lab();
++    const people = [
++      { email: "emma@example.ch", promotions: "opt_in" as const },
++      { email: "jonas@example.ch", promotions: "opt_out" as const },
++    ];
++    for (const p of people) await env.stripe.createCustomer(COFFEE.stripeAccount, { email: p.email, name: "Some One" });
++    await env.advance(MINUTE);
++    for (const p of people) env.mailchimp.unsubscribe(COFFEE.mailchimpListId, p.email);
++    const emailsBefore = env.mailchimp.sentEmails().length;
++
++    for (const p of people) await env.stripe.checkout(COFFEE.stripeAccount, p);
++    await env.advance(MINUTE);
++
++    for (const p of people) {
++      const member = env.mailchimp.peek(COFFEE.mailchimpListId, p.email);
++      expect(member?.status).toBe("unsubscribed");
++      expect(member?.merge_fields.FIRST_PURCHASE_AT).toBe(DAY1);
++      const [request, ...more] = dateRequests(env, p.email);
++      expect(more).toHaveLength(0);
++      const body = request!.body as Record<string, unknown>;
++      expect(body).not.toHaveProperty("status");
++      expect(body.status_if_new).toBe("transactional");
++      expect(Object.keys(body.merge_fields as object)).toEqual(["FIRST_PURCHASE_AT"]);
++    }
++    expect(env.mailchimp.sentEmails().slice(emailsBefore).filter((e) => e.kind === "opt_in_confirmation")).toHaveLength(0);
++  });
++
++  it("AC-11: at most one extra request for a first-time buyer, none for a returning one", async () => {
++    const off = lab({ features: { firstPurchaseDate: false } });
++    const on = lab();
++    const counts = { off: [] as number[], on: [] as number[] };
++    for (const [key, env] of [["off", off], ["on", on]] as const) {
++      await env.stripe.checkout(COFFEE.stripeAccount, { email: "david@example.ch" });
++      await env.advance(MINUTE);
++      counts[key].push(env.mailchimp.calls().length);
++      await env.advance(DAY);
++      await env.stripe.checkout(COFFEE.stripeAccount, { email: "david@example.ch" });
++      await env.advance(MINUTE);
++      counts[key].push(env.mailchimp.calls().length);
++    }
++    expect(firstPurchase(on, COFFEE.mailchimpListId, "david@example.ch")).toBe(DAY1);
++    expect(firstPurchase(off, COFFEE.mailchimpListId, "david@example.ch")).toBeUndefined();
++    expect(counts.on[0]! - counts.off[0]!).toBe(1);
++    expect(counts.on[1]! - counts.off[1]!).toBe(1);
++  });
++
++  it("AC-12: a rate-limited date write is retried with backoff", async () => {
++    const env = lab();
++    failDateWrites(env, 429);
++    await env.stripe.checkout(COFFEE.stripeAccount, { email: "laura@example.ch" });
++    await env.advance(MINUTE);
++
++    const [failed] = dateRequests(env);
++    expect(failed?.status).toBe(429);
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "laura@example.ch")).toBeUndefined();
++
++    await env.advance(MINUTE - 1000);
++    expect(dateRequests(env)).toHaveLength(1); // nothing within the first minute
++    await env.advance(1000);
++
++    const requests = dateRequests(env);
++    expect(requests).toHaveLength(2);
++    expect(at(requests[1]!) - at(requests[0]!)).toBeGreaterThanOrEqual(MINUTE);
++    expect(requests[1]!.status).toBe(200);
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "laura@example.ch")).toBe(DAY1);
++    const msgs = featureLogs(env).map((e) => e.msg);
++    expect(msgs.indexOf("sync.first_purchase.retry_scheduled")).toBeGreaterThanOrEqual(0);
++    expect(msgs.indexOf("sync.first_purchase.recorded")).toBeGreaterThan(msgs.indexOf("sync.first_purchase.retry_scheduled"));
++  });
++
++  it("AC-13: a rate-limited purchase sync still records the date later", async () => {
++    const env = lab();
++    const customer = await env.stripe.createCustomer(COFFEE.stripeAccount, { email: "david.moser@example.ch", name: "David Moser" });
++    await env.advance(MINUTE);
++    expect(env.mailchimp.peek(COFFEE.mailchimpListId, "david.moser@example.ch")).toBeDefined();
++
++    env.mailchimp.startOutage(429);
++    const purchasedAt = env.clock.now();
++    await env.stripe.checkout(COFFEE.stripeAccount, { email: "david.moser@example.ch", customer: customer.id });
++    await env.advance(MINUTE);
++    env.mailchimp.recover();
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "david.moser@example.ch")).toBeUndefined();
++
++    await env.advance(30 * MINUTE);
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "david.moser@example.ch")).toBe(DAY1);
++    const written = dateRequests(env).find((c) => c.status === 200)!;
++    expect(at(written) - purchasedAt).toBeLessThanOrEqual(31 * MINUTE);
++  });
++
++  it("AC-14: gives up after five retries and logs a warning", async () => {
++    const env = lab();
++    const email = "jonas.graf@example.ch";
++    const customer = await env.stripe.createCustomer(COFFEE.stripeAccount, { email, name: "Jonas Graf" });
++    await env.advance(MINUTE);
++    const callsBefore = env.mailchimp.calls().length;
++
++    env.mailchimp.startOutage(503);
++    await env.stripe.checkout(COFFEE.stripeAccount, { email, customer: customer.id });
++    await env.advance(40 * MINUTE);
++    env.mailchimp.recover();
++    await env.advance(60 * MINUTE);
++
++    const during = env.mailchimp.calls().slice(callsBefore);
++    const firstFailure = during.find((c) => c.status === 503)!;
++    // Each retry first re-reads the member: those reads are the retry attempts.
++    const retries = during.filter((c) => c.method === "GET");
++    expect(retries).toHaveLength(5);
++    const offsets = [firstFailure, ...retries].map(at);
++    const gaps = offsets.slice(1).map((t, i) => (t - offsets[i]!) / MINUTE);
++    expect(gaps).toEqual([1, 2, 4, 8, 16]);
++
++    const failed = featureLogs(env, "sync.first_purchase.failed");
++    expect(failed).toHaveLength(1);
++    expect(failed[0]).toMatchObject({ level: "warn", account: COFFEE.stripeAccount, customerId: customer.id });
++    expect(failed[0]).toHaveProperty("eventId");
++    expect(failed[0]).toHaveProperty("reason");
++    expect(failed[0]).toHaveProperty("attempts");
++    expect(env.app.metrics.get("sync.first_purchase.failed")).toBe(1);
++    expect(firstPurchase(env, COFFEE.mailchimpListId, email)).toBeUndefined();
++  });
++
++  it("AC-15: the date path never creates a missing member", async () => {
++    const env = lab();
++    const email = "frei.new@example.ch";
++    env.mailchimp.startOutage(429);
++    await env.stripe.checkout(COFFEE.stripeAccount, { email });
++    await env.advance(MINUTE);
++    env.mailchimp.recover();
++    await env.advance(60 * MINUTE);
++
++    expect(env.mailchimp.peek(COFFEE.mailchimpListId, email)).toBeUndefined();
++    expect(dateRequests(env, email).filter((c) => c.status === 200)).toHaveLength(0);
++    const failed = featureLogs(env, "sync.first_purchase.failed");
++    expect(failed).toHaveLength(1);
++    expect(failed[0]).toMatchObject({ level: "warn", reason: "member_missing" });
++  });
++
++  it("AC-16: a 400 on the date write is not retried", async () => {
++    const env = lab();
++    failDateWrites(env, 400);
++    await env.stripe.checkout(COFFEE.stripeAccount, { email: "moser@example.ch" });
++    await env.advance(60 * MINUTE);
++
++    expect(dateRequests(env)).toHaveLength(1);
++    expect(dateRequests(env)[0]!.status).toBe(400);
++    const failed = featureLogs(env, "sync.first_purchase.failed");
++    expect(failed).toHaveLength(1);
++    expect(failed[0]!.level).toBe("warn");
++    expect(String(failed[0]!.reason)).toMatch(/\S/);
++    expect(failed[0]).toHaveProperty("title");
++    expect(String(failed[0]!.title)).toMatch(/\S/);
++  });
++
++  it("AC-18: a burst of failed date writes fires one alert", async () => {
++    const env = lab();
++    failDateWrites(env, 503, 25);
++    for (let i = 0; i < 25; i++) await env.stripe.checkout(BIKES.stripeAccount, { email: `buyer${i}@example.ch` });
++    await env.advance(2 * 60 * MINUTE);
++
++    const alerts = env.app.alerts.fired().filter((a) => a.type === "sync.first_purchase.failing");
++    expect(alerts).toHaveLength(1);
++    expect(alerts[0]!.severity).toBe("warning");
++    // The retries then recorded every date.
++    for (let i = 0; i < 25; i++) expect(firstPurchase(env, BIKES.mailchimpListId, `buyer${i}@example.ch`)).toBe(DAY1);
++  });
++
++  it("AC-19: health merchants get no first purchase date", async () => {
++    const off = lab({ features: { firstPurchaseDate: false } });
++    const on = lab();
++    for (const env of [off, on]) {
++      await env.stripe.checkout(PHARMACY.stripeAccount, { email: "patient@example.ch" });
++      await env.advance(MINUTE);
++    }
++    expect(on.mailchimp.peek(PHARMACY.mailchimpListId, "patient@example.ch")).toBeDefined();
++    expect(firstPurchase(on, PHARMACY.mailchimpListId, "patient@example.ch")).toBeUndefined();
++    expect(on.mailchimp.calls().length).toBe(off.mailchimp.calls().length);
++    expect(featureLogs(on)).toHaveLength(0);
++    // ...while the same app does record it for a retail merchant.
++    await on.stripe.checkout(COFFEE.stripeAccount, { email: "patient@example.ch" });
++    await on.advance(MINUTE);
++    expect(firstPurchase(on, COFFEE.mailchimpListId, "patient@example.ch")).toBe(DAY1);
++  });
++
++  it("AC-20: the kill switch stops writes and pending retries", async () => {
++    const off = lab({ features: { firstPurchaseDate: false } });
++    await off.stripe.checkout(COFFEE.stripeAccount, { email: "kill@example.ch" });
++    await off.advance(60 * MINUTE);
++    expect(dateRequests(off)).toHaveLength(0);
++    expect(featureLogs(off)).toHaveLength(0);
++
++    const env = lab();
++    failDateWrites(env, 429);
++    await env.stripe.checkout(COFFEE.stripeAccount, { email: "pending@example.ch" });
++    await env.advance(MINUTE);
++    expect(dateRequests(env)).toHaveLength(1); // the failed write; a retry is pending
++    const callsBefore = env.mailchimp.calls().length;
++
++    env.app.features.firstPurchaseDate = false;
++    await env.advance(31 * MINUTE);
++    expect(dateRequests(env)).toHaveLength(1);
++    expect(env.mailchimp.calls().length).toBe(callsBefore); // no reads either
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "pending@example.ch")).toBeUndefined();
++  });
++
++  it("AC-21: merchant-set values: earlier kept, invalid left alone, later replaced", async () => {
++    const env = lab();
++    const seeded = { "early@example.ch": "2026-11-01", "soon@example.ch": "soon", "late@example.ch": "2026-12-20" };
++    for (const [email, value] of Object.entries(seeded)) {
++      await env.mailchimp.setMember(COFFEE.mailchimpListId, {
++        email_address: email,
++        status_if_new: "transactional",
++        merge_fields: { FIRST_PURCHASE_AT: value },
++      });
++    }
++    const seedCalls = env.mailchimp.calls().length;
++    for (const email of Object.keys(seeded)) await env.stripe.checkout(COFFEE.stripeAccount, { email });
++    await env.advance(MINUTE);
++
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "early@example.ch")).toBe("2026-11-01");
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "soon@example.ch")).toBe("soon");
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "late@example.ch")).toBe(DAY1);
++    const appDateRequests = env.mailchimp.calls().slice(seedCalls).filter((c) => dateRequests(env).includes(c));
++    expect(appDateRequests).toHaveLength(1);
++    const skipped = featureLogs(env, "sync.first_purchase.skipped");
++    expect(skipped).toHaveLength(1);
++    expect(skipped[0]).toMatchObject({ reason: "invalid_existing_value" });
++  });
++
++  it("AC-22: each merchant's audience keeps its own date", async () => {
++    const env = lab();
++    await env.stripe.checkout(COFFEE.stripeAccount, { email: "both@example.ch" });
++    await env.advance(MINUTE);
++    await env.advance(2 * DAY);
++    await env.stripe.checkout(BIKES.stripeAccount, { email: "both@example.ch" });
++    await env.advance(MINUTE);
++
++    expect(firstPurchase(env, COFFEE.mailchimpListId, "both@example.ch")).toBe(DAY1);
++    expect(firstPurchase(env, BIKES.mailchimpListId, "both@example.ch")).toBe("2026-12-10");
++  });
++});
++
++describe("first purchase date: logs", () => {
++  // Runs after the AC-1–AC-22 tests above (vitest runs a file's tests in order).
++  afterAll(() => envs.splice(0));
++
++  it("AC-17: no feature log line contains an email", () => {
++    const lines = envs.flatMap((env) => featureLogs(env));
++    expect(lines.length).toBeGreaterThan(0);
++    for (const msg of ["recorded", "unchanged", "retry_scheduled", "skipped", "failed"]) {
++      expect(lines.some((l) => l.msg === `sync.first_purchase.${msg}`)).toBe(true);
++    }
++    for (const line of lines) {
++      expect(JSON.stringify(line)).not.toMatch(/@/);
++      expect(line).toHaveProperty("account");
++      expect(line).toHaveProperty("customerId");
++      expect(line).toHaveProperty("eventId");
++      expect(line).toHaveProperty("date");
++    }
++  });
++});
+-- 
+2.56.0
+
+
+From 97eebd93a45dfe36e3b36f0d3f62c3a7fe212a33 Mon Sep 17 00:00:00 2001
+From: Elliott Fouts <elliott@thisdot.co>
+Date: Sun, 6 Dec 2026 00:15:31 -0500
+Subject: [PATCH 3/3] first-purchase-date: review and PR description
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ intent/first-purchase-date/pr.md | 83 ++++++++++++++++++++++++++++++++
+ 1 file changed, 83 insertions(+)
+ create mode 100644 intent/first-purchase-date/pr.md
+
+diff --git a/intent/first-purchase-date/pr.md b/intent/first-purchase-date/pr.md
+new file mode 100644
+index 0000000..fd1959c
+--- /dev/null
++++ b/intent/first-purchase-date/pr.md
+@@ -0,0 +1,83 @@
++# first-purchase-date: record `FIRST_PURCHASE_AT`, the earliest purchase per email
++
++> Merchants want to find first-time buyers in Mailchimp: record the date of each person's first purchase.
++
++Intent: [intent.md](intent.md) · Spec: [spec.md](spec.md) · Plan: [plan.md](plan.md) · Evidence: [evidence.md](evidence.md). Reviewed diff: `3528684..HEAD` (commits `2ad983a`, `cdc2a61`).
++
++## What changed
++
++Each buyer in a coffee or bike shop's Mailchimp audience now gets a `FIRST_PURCHASE_AT` date (UTC, `YYYY-MM-DD`), so merchants can build segments like "first purchase in the last 7 days". The date only ever moves earlier. Returning guests (each with a new Stripe customer), repeated or out-of-order webhooks, and different letter case in the email all leave the first date in place. Free trials, zero-amount orders and test-mode orders don't count. Pharmacy (health) merchants don't get the field until Legal says they can. Writing the date never changes anyone's subscription status. If Mailchimp is busy or down, the app retries the date write for about 31 minutes, then logs a warning, and on-call gets an alert when too many of these writes fail.
++
++Code: [src/sync/first-purchase.ts](../../src/sync/first-purchase.ts) (new), [src/observability/failure-rate-alert.ts](../../src/observability/failure-rate-alert.ts) (new). [src/queue/worker.ts](../../src/queue/worker.ts), [src/sync/customer-sync.ts](../../src/sync/customer-sync.ts) (now returns the upserted member; requests unchanged), [src/app.ts](../../src/app.ts), [src/lab-environment.ts](../../src/lab-environment.ts) and [src/scenarios/index.ts](../../src/scenarios/index.ts) are changed. The first-purchase part is documented in [docs/architecture.md](../../docs/architecture.md).
++
++## Criteria and evidence
++
++I ran the checks again myself: `npx vitest run` passed **48/48** (22 in [test/first-purchase.test.ts](../../test/first-purchase.test.ts), 4 in [test/failure-rate-alert.test.ts](../../test/failure-rate-alert.test.ts)). `npm run scenario -- first-purchase` printed the same six lines as [evidence.md](evidence.md). The diff leaves `fakes/`, `trainer/` and existing test files untouched. I read each test against its criterion. I did not re-run `npm run ci` or typecheck. `ci/last-run.json` says `pass`, recorded at `2ad983a` (the pre-commit tree).
++
++| AC | Evidence | Verdict |
++| --- | --- | --- |
++| AC-1 first one-off purchase → `2026-12-08` | `AC-1: records the date…` peeks the member. Scenario: `anna.meier … FIRST_PURCHASE_AT=2026-12-08` | **proven** |
++| AC-2 returning guest keeps date, no date request | `AC-2` asserts a new customer id, the date is unchanged and date requests stay at 1. Scenario: Luca has 1 date PUT and logs `unchanged` | **proven** |
++| AC-3 redelivery → no date request | `AC-3` redelivers the same event id; date requests stay at 1 | **proven** |
++| AC-4 reversed delivery keeps the earliest | `AC-4` (hold, then `releaseWebhooks("reverse")`). Scenario: Sophie's PUTs go `12-10` then `12-08` | **proven** |
++| AC-5 letter case → one member | `AC-5` peeks both cases; 1 date request | **proven** |
++| AC-6 trial isn't a purchase; the first paid renewal is | `AC-6` checks the field is undefined after the trial Checkout and `2026-12-22` after the renewal. Scenario: Leon | **proven** |
++| AC-7 paid subscription Checkout: that day, ≤1 date request | `AC-7` asserts exactly 1. It doesn't assert that `invoice.paid` was processed. The scenario log shows the fake does emit it at Checkout (`in_000001`) | **proven** |
++| AC-8 test mode ignored | `AC-8`: 0 date requests, then `2026-12-09` live | **proven** |
++| AC-9 `amount: 0` → no date | `AC-9`, with a paid control in the same run so the test can fail | **proven** |
++| AC-10 unsubscribed stays unsubscribed; no `status`; no opt-in email | `AC-10` (opt_in and opt_out buyers): status, a body with no `status`, `status_if_new: transactional`, only `FIRST_PURCHASE_AT`, and no new `opt_in_confirmation` | **proven** |
++| AC-11 +1 request for a first-time buyer, +0 for a returning one | `AC-11` diffs `calls().length` against a flag-off env after each purchase (+1, then still +1 cumulative) | **proven** |
++| AC-12 429 on the date write → nothing in the first minute, then a retry records it | `AC-12`: 1 request at +59 s, 2 at +60 s, the second is 200; `retry_scheduled` is logged before `recorded` | **proven** (see the test-helper note below) |
++| AC-13 429 on the purchase sync → date recorded by a retry within 31 min | `AC-13`. The outage lasts only about 1 minute, so only the first retry is exercised | **proven** |
++| AC-14 503 for 40 min → 5 retries, one warn `failed`, counter 1 | `AC-14`: 5 GETs with **gaps** of 1, 2, 4, 8 and 16 min (that is +1, +3, +7, +15, +31), one warn line with all the fields, `metrics.get(...) === 1` | **weak**: proven only under the cumulative reading of R9 ("attempts at 1, 2, 4, 8 and 16 minutes after the failure"). See decision D7 |
++| AC-15 date path never creates a member; `member_missing` | `AC-15`: member absent after 60 min, no 200 date PUT, one warn `failed` with `member_missing` | **proven** |
++| AC-16 400 → one date request, warn with Mailchimp's title | `AC-16`: 1 request with status 400; warn. It only asserts that `title` is non-empty. The code copies `error.title` straight from Mailchimp | **proven** (loose assertion) |
++| AC-17 no email in any feature log line | `AC-17` scans every `sync.first_purchase.*` line from all 22 test environments (more than the AC-1–16 the criterion asks for). It requires all five outcomes to appear and fails on any `@`. Scenario log: 0 lines with `@`. The 400 `detail` is redacted to `<email>` | **proven** (depends on test order inside the file: it fails if run alone with `-t`) |
++| AC-18 3/25 fires one alert; no re-fire in the same incident; re-arms after a clean window; 19 attempts with 5 failures → none | 4 unit tests in `failure-rate-alert.test.ts`, plus end-to-end `AC-18: a burst…` (25 Bikes buyers, exactly one alert, then every date is recorded) | **proven**. The "3/25" text is proven only for a burst evaluated once. In the app, evaluation runs every minute, so a real alert reports the counts at the first minute the threshold is crossed |
++| AC-19 health → no date, same request count | `AC-19` against a flag-off baseline: no feature log lines, and a retail control in the same app | **proven** |
++| AC-20 kill switch: no date requests; pending retry writes nothing | `AC-20`: flag off from the start, and flipped at runtime with a retry pending (no reads either over 31 min) | **proven** |
++| AC-21 merchant-set values: earlier kept, `soon` skipped, later replaced | `AC-21`: 3 seeded members, 1 app date request, 1 `skipped` with `invalid_existing_value` | **proven** |
++| AC-22 per-merchant audiences | `AC-22`: Coffee `12-08`, Bikes `12-10` | **proven** |
++| AC-23 existing tests and CI pass unchanged | My run: 48/48. No existing test file changed. CI is per `ci/last-run.json` (not re-run by me) | **proven** |
++
++**Test-helper note.** `failDateWrites()` (used by AC-12, 16, 18 end-to-end and 20) replaces `env.mailchimp.setMember` on the fake's instance so it can call `failNext()` just before a date write. It doesn't touch `fakes/`, and `failNext` is a lab interface. Still, it is a monkeypatch rather than something [src/lab-interfaces.ts](../../src/lab-interfaces.ts) offers. I read it: it only arms `failNext` and then calls the original, so it doesn't fake the outcomes the tests assert.
++
++## Decisions for the reviewer
++
++| | Choice in the spec | My recommendation |
++| --- | --- | --- |
++| D1 | Pre-launch buyers: record the first purchase the app sees; the release note says the field starts at launch | **Accept**, on the condition that Product writes the release note (Q2) before merchants get the field. Without it, every loyal customer's next order shows up as "first purchase". |
++| D2 | Health merchants off until Legal confirms | **Accept.** The code matches (`enabledFor` allows only `retail`/`services`; AC-19). |
++| D3 | UTC dates, like `LAST_PAID_AT` | **Accept for now.** Ask Product (Q2) whether Swiss local dates matter. Orders between 00:00 and 01:00/02:00 Zurich time get the previous day. |
++| D4 | Zero-amount orders don't count; refunds don't clear the date | **Accept.** The app gets no refund events today. |
++| D5 | A valid merchant-typed date takes part in "earliest wins"; an invalid value is left alone and logged | **Accept** (AC-21). |
++| D6 | A Checkout is dated by when it was paid (`event.created`) | **Accept.** |
++| D7 | Retries 1, 2, 4, 8, 16 min, then give up and log | **Accept the schedule, and make one wording call.** The code spaces retries by those gaps (+1, +3, +7, +15, +31 min), which matches the spec's "about 31 minutes" but not a literal reading of "at 1, 2, 4, 8 and 16 minutes after the failure". The cumulative reading is the better one for a 429 burst; amend R9's wording to match. Also note: after giving up, the date isn't retryable, which falls short of the alerting standard's "must be retryable once the cause is fixed". This decision defers that to ENG-121's `failedRecords()`. |
++| D8 | Own alert `sync.first_purchase.failing` | **Accept.** `FailureRateAlert` is generic enough for ENG-121 to reuse. |
++| D9 | Not staged; on for all non-health merchants | **Accept only after Q4 is settled** (see the risk below). |
++
++Choices made while building ([evidence.md § Choices](evidence.md#choices-made-while-building)) also need a nod. These include: alert evaluation every minute; a retry whose re-read finds nothing to write counts as a successful attempt; a failed purchase upsert starts the retry schedule but doesn't count as an attempt; `member_missing` keeps retrying until the fifth retry; Mailchimp's `detail` is email-redacted. I agree with all of them.
++
++## Risk and rollout
++
++- **Data touched.** One new merge field, `FIRST_PURCHASE_AT`, on members of retail/services audiences. That is buyers' personal data, with the merchant as controller. Every date write is `PUT` with only that field, `status_if_new: "transactional"`, and no `status`. I checked this in the code (`write()`), in AC-10, and in all 6 date PUTs in `var/first-purchase/mailchimp.calls.jsonl`. Retries read with `getMember`, which returns nothing for archived members, so a retry never re-adds an archived or unsubscribed person (AC-15). Logs carry ids and dates only. Nothing new is stored in the app; pending retries live in memory and are lost on restart (A4).
++- **Rollout as specified:** on at deploy for retail/services, off for health, with an app-wide kill switch. **The code matches.** `features.firstPurchaseDate` defaults to `true`, and `enabledFor` checks the industry. The kill switch is the in-memory `app.features` object, settable through `createApp({ features })` or at runtime. There is no env/config wiring, so in production "flip the switch" means a redeploy or code that holds the `App`. Decide whether that's enough for R17.
++- **Rollback as specified:** kill switch or revert. Values already written stay in Mailchimp, and merchants can delete the merge field. The code matches: when the switch is off, a pending retry ends without a read or write (AC-20).
++- **Launch risk: Q4 merge-field provisioning.** Real Mailchimp rejects an unknown merge field (A3), so writes made before the field exists get a 400. They are logged as `failed`, not retried, and count toward the alert. Because the feature is on by default, deploying before provisioning would page on-call for every first-time buyer. Those buyers' *next* order would then record a later date as their first. Provision the field in every retail/services audience before deploying, or deploy with the flag off.
++- **Known data loss under load (accepted by the spec).** During a 429 storm, a brand-new buyer's purchase upsert is dropped (INC-2291). The date retry then finds no member and gives up with `member_missing`, and their next order records a later date as their first. This is visible (warn log, counter, alert), not silent. The real fix is ENG-121/124.
++- **Concurrency:** read-compare-write is safe only with a single worker (A1), which is true today.
++
++## Follow-ups (not fixed here)
++
++- **ENG-118:** the existing purchase sync still adds new members as `subscribed` whatever the checkbox says. Scenario: `luca.rossi` opted out and shows `status=subscribed`. Not caused by this change.
++- **ENG-121/124 / INC-2291:** 429s still drop the rest of the event at debug level. A durable failed-records list would make given-up dates retryable (D7).
++- **Test-mode events reach live audiences:** the existing sync doesn't check `livemode` (noah.weber's test order was upserted).
++- **`LAST_PAID_AT` is set by €0 trial invoices:** in the scenario, Leon's trial wrote `LAST_PAID_AT=2026-12-08` with nothing paid. This behavior predates the change; I found it while checking AC-6.
++- **`recordPayment` doesn't check for `@` in the email** (the date path does).
++- **No backfill** of purchases from before launch (needs a Stripe API the app doesn't use).
++- **Kill switch has no config/env wiring** (see Rollout).
++- **Minor:** [evidence.md](evidence.md) says the scenario has "7 in total" requests setting `FIRST_PURCHASE_AT`. There are 6; the 7th line it lists is the `LAST_PAID_AT` upsert shown for context.
++
++## Verdict
++
++Not ready to merge yet: the code and tests hold up against the spec, but the spec itself makes merge wait on Legal's answer (Q1), and the merge-field provisioning plan (Q4) has to be settled before this ships on by default.
+-- 
+2.56.0
+
