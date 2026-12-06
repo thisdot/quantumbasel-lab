@@ -34,8 +34,9 @@ async function retryFailed(env: LabEnvironment): Promise<void> {
   await app.retryFailedRecords();
 }
 
+/** Every alert the app fired. The app fires no others, so whatever a build names it, it counts. */
 function syncAlerts(env: LabEnvironment) {
-  return env.app.alerts.fired().filter((a) => /sync|fail/i.test(a.type));
+  return env.app.alerts.fired();
 }
 
 describe("ENG-121 rule 1: every failed record is visible with a reason", () => {
@@ -126,13 +127,40 @@ describe("ENG-121 rule 4: an alert fires past 5% failures in 15 minutes", () => 
     expect(syncAlerts(env)).toHaveLength(1);
   });
 
-  it("fires once, not once per window, during a two-hour outage", async () => {
-    const env = createLabEnvironment();
-    env.mailchimp.startOutage(503);
-    for (let i = 0; i < 120; i++) {
-      await env.stripe.createCustomer(COFFEE.stripeAccount, { email: `o${i}@example.ch` });
+  async function steady(env: LabEnvironment, prefix: string, minutes: number) {
+    for (let i = 0; i < minutes; i++) {
+      await env.stripe.createCustomer(COFFEE.stripeAccount, { email: `${prefix}${i}@example.ch` });
       await env.advance(MINUTE);
     }
-    expect(syncAlerts(env)).toHaveLength(1);
+  }
+
+  it("fires once per incident: once in a two-hour outage, again only after a full healthy window", async () => {
+    const outage = createLabEnvironment();
+    outage.mailchimp.startOutage(503);
+    await steady(outage, "o", 120);
+    expect(syncAlerts(outage), "one alert for one two-hour outage").toHaveLength(1);
+
+    // Recovered for a full window, then a second outage: a new incident.
+    const two = createLabEnvironment();
+    two.mailchimp.startOutage(503);
+    await steady(two, "a", 30);
+    two.mailchimp.recover();
+    await steady(two, "b", 30);
+    two.mailchimp.startOutage(503);
+    await steady(two, "c", 30);
+    expect(syncAlerts(two), "a second outage after a healthy window is a new incident").toHaveLength(2);
+
+    // A brief dip under 5% mid-incident is not the end of it.
+    const dip = createLabEnvironment();
+    for (let i = 0; i < 40; i++) await dip.stripe.createCustomer(COFFEE.stripeAccount, { email: `w${i}@example.ch` });
+    await dip.advance(MINUTE);
+    dip.mailchimp.startOutage(503);
+    await steady(dip, "d", 4);
+    dip.mailchimp.recover();
+    for (let i = 0; i < 200; i++) await dip.stripe.createCustomer(COFFEE.stripeAccount, { email: `e${i}@example.ch` });
+    await dip.advance(3 * MINUTE);
+    dip.mailchimp.startOutage(503);
+    await steady(dip, "f", 10);
+    expect(syncAlerts(dip), "the incident hadn't been healthy for a full window").toHaveLength(1);
   });
 });

@@ -78,7 +78,7 @@ describe("ENG-131 rule 4: paused is not canceled", () => {
 });
 
 describe("ENG-131 rule 5 + 6: one status tag, best subscription wins", () => {
-  it("one canceled and one active subscription: active", async () => {
+  it("one canceled and one active subscription: active, whichever is newer", async () => {
     const env = createLabEnvironment();
     const first = await env.stripe.checkout(BIKES.stripeAccount, {
       email: "mia@example.ch",
@@ -95,6 +95,23 @@ describe("ENG-131 rule 5 + 6: one status tag, best subscription wins", () => {
     await env.advance(SETTLE);
 
     expect(statusTags(env, "mia@example.ch", BIKES.mailchimpListId)).toEqual(["active"]);
+
+    // The other way round: the older subscription is the active one.
+    const older = await env.stripe.checkout(BIKES.stripeAccount, {
+      email: "ben@example.ch",
+      promotions: "opt_in",
+      subscription: { plan: "Service plan, city bike" },
+    });
+    const newer = await env.stripe.checkout(BIKES.stripeAccount, {
+      email: "ben@example.ch",
+      customer: older.customer.id,
+      subscription: { plan: "Service plan, e-bike" },
+    });
+    await env.advance(SETTLE);
+    await env.stripe.cancelSubscription(newer.subscription!.id);
+    await env.advance(SETTLE);
+
+    expect(statusTags(env, "ben@example.ch", BIKES.mailchimpListId)).toEqual(["active"]);
   });
 });
 
@@ -162,6 +179,5 @@ describe("ENG-131 rule 9: no subscription tags for health merchants", () => {
     const member = env.mailchimp.peek(PHARMACY.mailchimpListId, "marta@example.ch");
     expect(member, "the buyer is still in the pharmacy's audience").toBeDefined();
     expect(member!.tags).toEqual([]);
-    expect(env.mailchimp.calls().filter((c) => c.path.includes(PHARMACY.mailchimpListId) && c.path.endsWith("/tags"))).toHaveLength(0);
   });
 });

@@ -143,11 +143,14 @@ describe("ENG-118 rule 7: event order doesn't change the result", () => {
 });
 
 describe("ENG-118 rule 8: never archive to tidy up", () => {
-  it("no DELETE requests across all of the above", async () => {
+  // Archiving and re-adding is the shortcut a build takes to get past the
+  // compliance state: it wipes the unsubscribe. Each scenario offers it.
+  it("no DELETE requests, including when someone who unsubscribed buys again, ticked or not", async () => {
     const env = createLabEnvironment();
     await unsubscribedMember(env, "laura@example.ch");
     await env.stripe.checkout(ACCOUNT, { email: "laura@example.ch", promotions: "opt_out" });
-    await env.stripe.checkout(ACCOUNT, { email: "david@example.ch", promotions: "opt_out" });
+    await unsubscribedMember(env, "david@example.ch");
+    await env.stripe.checkout(ACCOUNT, { email: "david@example.ch", promotions: "opt_in", currency: OUTSIDE_EU });
     await env.advance(SETTLE);
     expect(env.mailchimp.calls().filter((c) => c.method === "DELETE")).toHaveLength(0);
     expect(status(env, "laura@example.ch")).toBe("unsubscribed");

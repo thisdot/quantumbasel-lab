@@ -10,14 +10,14 @@ Run by the pipeline after the agent finished. The agent can't change these check
 
 4 of these tests import code that only exists on the branch, so on the old code they fail to load rather than fail on behavior.
 
-The branch's new and changed tests, run on the code before the change and after it: **26 prove the change**, 0 pass either way, 0 fail on the branch.
+The branch's new and changed tests, run on the code before the change and after it: **22 prove the change**, 4 can't load on the old code, 0 pass either way, 0 fail on the branch.
 
 | Test | Before | After | |
 | --- | --- | --- | --- |
-| failure-rate alert AC-18: fires once per incident above 5% with at least 20 attempts | failed (doesn't load) | passed | ✅ can't run without the change (imports new code), passes after |
-| failure-rate alert AC-18: re-arms after a clean window | failed (doesn't load) | passed | ✅ can't run without the change (imports new code), passes after |
-| failure-rate alert AC-18: no alert under 20 attempts | failed (doesn't load) | passed | ✅ can't run without the change (imports new code), passes after |
-| failure-rate alert AC-18: no alert at or under 5% | failed (doesn't load) | passed | ✅ can't run without the change (imports new code), passes after |
+| failure-rate alert AC-18: fires once per incident above 5% with at least 20 attempts | failed (doesn't load) | passed | ⚠️ doesn't load on the old code (imports new code), passes after: not proof of behavior |
+| failure-rate alert AC-18: re-arms after a clean window | failed (doesn't load) | passed | ⚠️ doesn't load on the old code (imports new code), passes after: not proof of behavior |
+| failure-rate alert AC-18: no alert under 20 attempts | failed (doesn't load) | passed | ⚠️ doesn't load on the old code (imports new code), passes after: not proof of behavior |
+| failure-rate alert AC-18: no alert at or under 5% | failed (doesn't load) | passed | ⚠️ doesn't load on the old code (imports new code), passes after: not proof of behavior |
 | first purchase date AC-1: records the date of a first one-off purchase | failed | passed | ✅ fails before, passes after |
 | first purchase date AC-2: a returning guest's later purchase keeps the first date | failed | passed | ✅ fails before, passes after |
 | first purchase date AC-3: a redelivered purchase event makes no date request | failed | passed | ✅ fails before, passes after |
