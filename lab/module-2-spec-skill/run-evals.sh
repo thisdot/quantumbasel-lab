@@ -20,7 +20,7 @@ echo '{ "name": "team-skills", "version": "0.0.0" }' > "$plugin/.claude-plugin/p
 # Every skill in .claude/skills/, with any reference files in its folder.
 cp -R "${SKILLS_DIR:-.claude/skills}/." "$plugin/skills/"   # SKILLS_DIR: test skills kept elsewhere
 shopt -s nullglob
-# Round 0 and the trigger cases live here; round 3 lives with the trainers'
+# The team's cases, your evals-card-* folders and the trigger cases live here; round 3 lives with the trainers'
 # material, because it grades rules module 1 asks you to find for yourself.
 evals=("$here"/eval[s] "$here"/evals-* trainer/module-2-spec-skill/rounds/evals-round-*)
 if [ ${#evals[@]} -eq 0 ]; then

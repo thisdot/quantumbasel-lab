@@ -4,7 +4,7 @@
   "features": {
     "ghcr.io/devcontainers/features/git:1": {}
   },
-  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y bubblewrap socat && npm install -g @anthropic-ai/claude-code && npm ci",
+  "postCreateCommand": "npm install -g @anthropic-ai/claude-code && npm ci",
   "customizations": {
     "vscode": {
       "extensions": ["anthropic.claude-code", "vitest.explorer"]

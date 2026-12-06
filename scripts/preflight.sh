@@ -27,10 +27,7 @@ echo "Checking your machine for the lab..."
 
 case "$(uname -s)" in
   Darwin) ok "macOS $(sw_vers -productVersion 2>/dev/null)";;
-  Linux)  ok "Linux"
-          command -v bwrap >/dev/null && command -v socat >/dev/null \
-            && ok "bubblewrap and socat (sandbox)" \
-            || warn "bubblewrap/socat missing (the lab's evals don't need them; only evals that grant Bash do)" "If you want them: sudo apt-get install -y bubblewrap socat";;
+  Linux)  ok "Linux";;
   *)      bad "Unsupported OS $(uname -s)" "Use the devcontainer (see README)";;
 esac
 

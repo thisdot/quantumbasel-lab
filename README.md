@@ -16,7 +16,7 @@ You need macOS, Node 20+, git 2.31+, and Claude Code 2.1.269 or newer, signed in
 
 ### If your machine won't cooperate
 
-Open the repo in the devcontainer (VS Code: **Dev Containers: Reopen in Container**, or GitHub Codespaces). It has Node, git, the sandbox tools and Claude Code preinstalled. Sign in to Claude Code inside it.
+Open the repo in the devcontainer (VS Code: **Dev Containers: Reopen in Container**, or GitHub Codespaces). It has Node, git and Claude Code preinstalled. Sign in to Claude Code inside it.
 
 ## The app
 
@@ -36,7 +36,7 @@ npm run ci                        # the checks git hooks run on every commit and
 | `tickets/` | The team's tracker, as files |
 | `ops/` | What production shows you: support tickets, logs, error reports, metrics, alerts |
 | `gates/` | Our team's criteria for approving work |
-| `specs/` | Where your specs go |
+| `intent/` | Where your intents, specs and plans go, one folder per ticket (`intent/<ticket>/`) |
 | `lab/` | Exercises, one folder per module |
 | `fakes/` | The stand-ins for Stripe and Mailchimp. Not part of the app: don't read or change it. |
 | `trainer/` | The trainers' material, including what they check your build against. Please don't open it: the exercises only work if you find the rules yourself. |
