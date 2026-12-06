@@ -8,7 +8,7 @@ Trainer material. Attendees' Claude can't read this folder (deny rule in `.claud
 
 | | Command | Model calls | Time | Use it |
 | --- | --- | --- | --- | --- |
-| **Replay** (default on stage) | `bash demo/stinger/replay.sh` | none | ~3 min + talk | Always. Plays a recorded real run back with its real timestamps, then the checks and the PR. Works offline. |
+| **Replay** (default on stage) | `bash demo/stinger/replay.sh` | none | ~80 s of agent work, plus Enter-paced checks, PR and talk | Always. Plays a recorded real run back with its real timestamps, then the checks and the PR. Works offline. |
 | **Live** | `bash demo/stinger/run.sh` | 3 × `claude -p` | ~15–30 min | Start it at the day 2 opener, show the result at the end. Or never, and say the replay is a real run from Saturday. |
 
 Re-record the replay any time with `bash demo/stinger/run.sh --bake` (it overwrites `baked/`; commit it).

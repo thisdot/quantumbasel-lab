@@ -6,7 +6,7 @@ import { bold, clock, cyan, dim, linesFor } from "./fmt.mjs";
 
 const dir = process.argv[2];
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
-const speed = Number(arg("--speed", "25"));
+const speed = Number(arg("--speed", "6"));
 const maxGap = Number(arg("--max-gap", "1500")); // never sit silent longer than this (ms, wall clock)
 const only = arg("--stage", null);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

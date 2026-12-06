@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # The stinger, performed from a run recorded earlier (run.sh --bake). No model
-# calls, no network: safe to run on stage. About 3 minutes at the default speed.
+# calls, no network: safe to run on stage. The agent part takes about 80 s at the default speed.
 #
 #   bash demo/stinger/replay.sh                  # the whole thing
-#   bash demo/stinger/replay.sh --speed 40       # faster (default 25x real time)
+#   bash demo/stinger/replay.sh --speed 40       # faster (default 6x real time)
 #   bash demo/stinger/replay.sh --checkout       # also put the recorded change on a
 #                                                # local branch so you can open the diff
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(git -C "$HERE" rev-parse --show-toplevel)"
 BAKED="${STINGER_BAKED:-$HERE/baked}"
-SPEED=25; CHECKOUT=0
+SPEED=6; CHECKOUT=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --speed) SPEED="$2"; shift 2 ;;

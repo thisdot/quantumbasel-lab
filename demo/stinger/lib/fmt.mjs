@@ -41,6 +41,7 @@ export function linesFor(m) {
       const text = Array.isArray(b.content) ? b.content.map((x) => x.text ?? "").join(" ") : String(b.content ?? "");
       const guard = b.is_error ? text.match(/^\s*(?:PreToolUse:\S+ hook error: )?.*?Blocked by repo guardrail: ([^\n$`{]*)/m) : null;
       if (guard) out.push(red(bold("  ⛔ blocked ")) + red(guard[1]));
+      else if (/don't ask mode/i.test(text) && b.is_error) out.push(red("  ⛔ denied  ") + red("not on this run's allowed list"));
       else if (/denied|not allowed/i.test(text) && b.is_error) out.push(red("  ⛔ denied  ") + red(short(text, 90)));
       else {
         const t = text.match(/Tests\s+(\d+ failed \| )?\d+ passed[^\n]*/);
