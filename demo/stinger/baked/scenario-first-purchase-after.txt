@@ -1,6 +1,0 @@
-anna.meier@example.ch      coffee: first order Dec 8                    FIRST_PURCHASE_AT=2026-12-08 status=subscribed
-luca.rossi@example.ch      coffee: guest Dec 8, guest again Dec 10      FIRST_PURCHASE_AT=2026-12-08 status=subscribed
-sophie.keller@example.ch   coffee: Dec 8 + Dec 10, delivered reversed   FIRST_PURCHASE_AT=2026-12-08 status=subscribed
-noah.weber@example.ch      coffee: test mode Dec 8, real order Dec 10   FIRST_PURCHASE_AT=2026-12-10 status=subscribed
-leon.huber@example.ch      coffee: free trial Dec 8, first paid Dec 22  FIRST_PURCHASE_AT=2026-12-22 status=subscribed
-mia.schmid@example.ch      pharmacy: order Dec 8                        FIRST_PURCHASE_AT=-          status=subscribed

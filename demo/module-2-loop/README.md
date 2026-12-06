@@ -32,4 +32,4 @@ The demo edits a copy of the team skills in `skills/` at the top of the worktree
 | `situation.md` | The on-call engineer's situation |
 | `prompts/` | The two `claude -p` prompts: write the grader, change the skill |
 | `run.sh` | The demo |
-| `lib/` | Progress display shared with the stinger demo (`fmt.mjs`, `stamp.mjs`, `ui.sh`) |
+| `lib/` | Progress display (`fmt.mjs`, `stamp.mjs`, `ui.sh`) |
