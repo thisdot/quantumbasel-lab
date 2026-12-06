@@ -28,6 +28,14 @@ Nobody will answer questions. Most of what the build has to get right is written
    You get one line per rule, passed or failed, and no test code. It takes a few seconds. Claude isn't allowed to run it: the build has to stand on the spec alone.
 5. **Find the hole.** For each failure, find the rule behind it in the repo, then look at your spec: was the rule missing, vague, or there and ignored by the build? Some rules aren't written down anywhere you could read. Those are the ones to talk about most. Then pick one miss and decide where it should live so the next run gets it without anyone writing it into a spec: in code, a check (a test, lint or CI), a skill, or a doc.
 
+## While you wait
+
+- What do you know about this ticket that you'd never think to write down? Where does that knowledge live at your company?
+- If a teammate built from your spec tomorrow, which line would they read differently than you meant it?
+- Which of your acceptance criteria could a machine check today, and which need a human?
+- Think of a recent bug at work. Was it a code problem or a missing-context problem?
+- What would have to be true for you to approve a spec and walk away until the PR?
+
 ## What to notice
 
 - How many failures were spec holes, and how many were the model?

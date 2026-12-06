@@ -21,6 +21,14 @@ Nothing for exploratory testing is prebuilt. Building it is part of the exercise
 4. **Sort the finds.** Which are real bugs, which are noise, and would the hidden checks have caught any of them?
 5. **Prove and fix one.** Turn one real find into a failing test, then have the agent fix the code. Check that the test fails on your module 1 build, then run `npm run score <ticket>` again.
 
+## While you wait
+
+- Before you look: what would you try first to break this build? Did the agent try it?
+- Which of the agent's finds would a code reviewer have caught, and which would they never see?
+- What evidence would you want attached to a PR to merge it without rerunning anything yourself?
+- Which kinds of bugs did exploration miss entirely, and why?
+- Where in your own systems would a fake like ours (Stripe, Mailchimp, the clock) unlock this?
+
 ## What to notice
 
 - Which way did you choose to explore the app, and how did it change what the agent found and how easily you could check its evidence? Compare with someone who chose differently.

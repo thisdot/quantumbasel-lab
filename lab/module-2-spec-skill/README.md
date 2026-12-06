@@ -37,6 +37,14 @@ Each run takes about 3 minutes. The script exits with an error whenever a case d
 
 Each case's `scaffold.sh` writes the ticket, the files it links, `docs/vendors/` and `gates/spec-criteria.md` into the run's empty workspace; nothing else from the repo is there. Read one before you trust it.
 
+## While you wait
+
+- Did you trust the grader your agent wrote? What would make you trust it more?
+- Which of your clients' rules (pharma, banking, energy) belong in every spec, and which only in one team's?
+- Is this requirement best as a line in a skill, a check in code, or a test? Why?
+- How many lines did your skill grow, and who will maintain them in six months?
+- If two teams wrote graders for the same rule, how would you know they agree?
+
 ## What to notice
 
 - Where did each requirement end up (a line, a reference file, a skill of its own), and why? Compare with someone who chose differently.
