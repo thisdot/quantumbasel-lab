@@ -30,7 +30,10 @@ trap 'rm -rf "$work"' EXIT
 
 if [[ "${1:-}" == "--here" ]]; then
   # The working copy as it is, committed or not (tracked and untracked files, minus ignored ones).
-  (cd "$here" && git ls-files -z -co --exclude-standard | xargs -0 tar -cf - 2>/dev/null) | tar -x -C "$work"
+  # Files deleted but not yet committed are skipped (tar would fail on them).
+  (cd "$here" && git ls-files -z -co --exclude-standard \
+    | while IFS= read -r -d '' f; do [ -e "$f" ] && printf '%s\0' "$f"; done \
+    | tar -cf - --null -T -) | tar -x -C "$work"
 elif [[ "${1:-}" == "--reference" ]]; then
   git -C "$here" archive HEAD | tar -x -C "$work"
   (cd "$work" && git apply "$here/trainer/reference-solution.patch")

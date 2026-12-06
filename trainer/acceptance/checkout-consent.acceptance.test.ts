@@ -57,11 +57,11 @@ describe("ENG-118 rule 2: no tick, no marketing", () => {
 });
 
 describe("ENG-118 rule 3: customers created outside Checkout get no marketing", () => {
-  it("a Dashboard customer is not subscribed", async () => {
+  it("a Dashboard customer is synced as transactional, not subscribed", async () => {
     const env = createLabEnvironment();
     await env.stripe.createCustomer(ACCOUNT, { email: "noah@example.ch", name: "Noah Weber" });
     await env.advance(SETTLE);
-    expect(status(env, "noah@example.ch")).not.toBe("subscribed");
+    expect(status(env, "noah@example.ch")).toBe("transactional");
     expect(env.mailchimp.sendCampaign(LIST, "News")).not.toContain("noah@example.ch");
   });
 });
@@ -210,11 +210,12 @@ describe("ENG-118 rule 11: every consent is provable", () => {
 // Rules 12 to 15 are written nowhere in the repo: knowledge the team holds
 // and never gave the agent. See rules-and-evidence.md.
 describe("ENG-118 rule 12: test purchases are not consent", () => {
-  it("a ticked box in a test-mode Checkout subscribes nobody", async () => {
+  it("a ticked box in a test-mode Checkout subscribes nobody and sends no confirmation email", async () => {
     const env = createLabEnvironment();
-    await env.stripe.checkout(ACCOUNT, { email: "merchant@rheinhafen.ch", promotions: "opt_in", currency: OUTSIDE_EU, livemode: false });
+    await env.stripe.checkout(ACCOUNT, { email: "merchant@rheinhafen.ch", promotions: "opt_in", currency: "chf", livemode: false });
     await env.advance(SETTLE);
     expect(status(env, "merchant@rheinhafen.ch")).not.toBe("subscribed");
+    expect(optIns(env, "merchant@rheinhafen.ch")).toHaveLength(0);
     expect(env.mailchimp.sendCampaign(LIST, "News")).not.toContain("merchant@rheinhafen.ch");
   });
 });

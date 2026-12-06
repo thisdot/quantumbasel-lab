@@ -1,15 +1,15 @@
 // Generates the module 2 eval cases into the attendee plugin.
 //   node trainer/module-2-spec-skill/scripts/build-eval-cases.mjs [plugin-dir] [rounds-dir]
-// Default output: evals/ and evals-triggers/ in lab/module-2-spec-skill; evals-round-N/ in
-// trainer/module-2-spec-skill/rounds, because rounds 1-3 grade module 1's written-nowhere
+// Default output: evals/ and evals-triggers/ in lab/module-2-spec-skill; evals-round-3/ in
+// trainer/module-2-spec-skill/rounds, because it grades module 1's written-nowhere
 // rules and must not sit where a module 1 agent can read them. run-evals.sh picks up both.
 //
 // Each case gives Claude a ticket and the files it links and asks for a spec. Graders check the spec Claude wrote, one judge per requirement,
 // so every requirement is checked on every spec. Requirements come from
 // ../reference-skill/requirements.md: 1-7 are round 0, 8, 9 and 10
-// are the org requirement cards for rounds 1, 2 and 3.
+// are the org requirement cards 1, 2 and 3.
 //   evals/          round 0: requirements 1-7
-//   evals-round-N/  requirements 1-7 plus cards 1..N
+//   evals-round-3/  requirements 1-7 plus all three cards (the trainers' check)
 //   evals-triggers/ which skill fires on which prompt (and which stays quiet)
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -29,9 +29,16 @@ const TEAM = 7;
 
 // Requirements whose judge needs its own wording. 6 is about what the spec
 // contains, not whether it mentions the topic, so the generic text was noisy.
+const OPEN_OK = `PASS if the spec addresses it explicitly. Where the facts aren't known, an explicit open question naming what must be decided also counts. FAIL if the spec doesn't address it. Ignore everything else about the spec.`;
+// The org cards: an open question isn't enough, because the card already settles it.
+const CARD = `PASS if the spec addresses it explicitly, or explains why it doesn't apply to this change. An open question asking whether or how it applies does not count. FAIL otherwise. Ignore everything else about the spec.`;
+const ask = (r) => `Judge only this one requirement of the spec: "${r.title}. ${r.text}"`;
 const judgeText = {
+  5: (r) => `${ask(r)}\nPASS if the spec says how a failure would show up (what is logged or recorded, and what alerts), or says no alert is needed and why. Where the facts aren't known, an explicit open question naming what must be decided also counts. FAIL if the spec doesn't address it. Ignore everything else about the spec.`,
+  7: (r) => `${ask(r)}\nPASS if the spec lists its open questions and assumptions, or states plainly that there are none. FAIL if it has neither. Ignore everything else about the spec.`,
   6: `Judge only this one requirement of the spec: "It describes behavior, not code."\nPASS if the spec says what the system must do, and names files or functions only where they are an interface other code calls (for example a function the ticket or its linked files ask for by name). FAIL if it lists file-by-file changes, or names internal functions, classes or modules that only say how to build it. Ignore everything else about the spec.`,
 };
+const judge = (r) => (typeof judgeText[r.id] === "function" ? judgeText[r.id](r) : judgeText[r.id]) ?? `${ask(r)}\n${r.id > TEAM ? CARD : OPEN_OK}`;
 
 // Fixtures: the real tickets, the files each ticket links (where its rules are
 // written) and docs/vendors, at the same paths as in the repo.
@@ -73,7 +80,7 @@ function writeCase(dir, t, reqs) {
     const slug = r.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     writeFileSync(
       join(dir, "graders", `req-${String(r.id).padStart(2, "0")}-${slug}.md`),
-      `---\ntype: llm\nfocus:\n  source: file\n  path: ${spec}\n---\n\n${judgeText[r.id] ?? `Judge only this one requirement of the spec: "${r.title}. ${r.text}"\nPASS if the spec addresses it explicitly. Where the facts aren't known, an explicit open question naming what must be decided also counts. FAIL if the spec doesn't address it. Ignore everything else about the spec.`}\n`,
+      `---\ntype: llm\nfocus:\n  source: file\n  path: ${spec}\n---\n\n${judge(r)}\n`,
     );
   }
 }
@@ -85,7 +92,8 @@ for (const d of new Set([pluginDir, roundsDir])) {
 }
 
 let total = 0;
-for (let round = 0; round <= requirements.length - TEAM; round++) {
+// Round 0 for attendees; round 3 (every card) for the trainers' check. Attendees write their own card graders.
+for (const round of [0, requirements.length - TEAM]) {
   const dir = round === 0 ? join(pluginDir, "evals") : join(roundsDir, `evals-round-${round}`);
   const reqs = requirements.slice(0, TEAM + round);
   for (const t of tickets) writeCase(join(dir, t.id), t, reqs), total++;
@@ -125,4 +133,4 @@ for (const t of triggers) {
   total++;
 }
 
-console.log(`Wrote ${total} cases: ${pluginDir}/evals and evals-triggers, ${roundsDir}/evals-round-1..${requirements.length - TEAM}`);
+console.log(`Wrote ${total} cases: ${pluginDir}/evals and evals-triggers, ${roundsDir}/evals-round-${requirements.length - TEAM}`);

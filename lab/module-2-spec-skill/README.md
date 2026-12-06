@@ -12,7 +12,7 @@ In module 1 you used the team's starter skills, [`intent-writing`](../../.claude
 | --- | --- |
 | `.claude/skills/intent-writing/`, `.claude/skills/spec-writing/` | The starter skills. Claude Code loads them automatically in this repo. |
 | `run-evals.sh` | Runs the evals against your copy of the skills. `claude plugin eval` needs a plugin, so it wraps a copy of the skills and the eval cases in a throwaway one; your files aren't changed. Results go to `results/`. |
-| `evals/` | The team's eval cases, the starting point for yours. Each case gives Claude a ticket and the files it links, asks for a spec, and checks the spec it wrote against each requirement, one at a time. The trainers' own graders for the new requirements (`--eval-dir evals-round-N`) are kept with the trainers' material, because they'd give module 1 away; `run-evals.sh` picks them up for the check at the end, so there's nothing to download. |
+| `evals/` | The team's eval cases, the starting point for yours. Each case gives Claude a ticket and the files it links, asks for a spec, and checks the spec it wrote against each requirement, one at a time. The trainers' own graders for the new requirements (`--eval-dir evals-round-3`) are kept with the trainers' material, because they'd give module 1 away; `run-evals.sh` picks them up for the check at the end, so there's nothing to download. |
 | `evals-triggers/` | Shown in the lecture, not part of the exercise: short prompts that should fire `intent-writing` or `spec-writing`, and prompts that should fire neither. Try it any time with `--eval-dir evals-triggers` (about 15 seconds). |
 
 ## How it runs

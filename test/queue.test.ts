@@ -1,27 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { MINUTE } from "../src/clock.js";
 import { BIKES, createLabEnvironment } from "../src/lab-environment.js";
-import { BATCH_SIZE } from "../src/queue/worker.js";
 
 describe("processing queue", () => {
-  it("acknowledges webhooks immediately and processes them on the next run", async () => {
+  it("doesn't call Mailchimp while answering the webhook, and syncs within a minute", async () => {
     const env = createLabEnvironment();
     await env.stripe.createCustomer(BIKES.stripeAccount, { email: "a@example.ch" });
 
-    expect(env.app.queue.size()).toBe(1);
-    expect(env.mailchimp.peek(BIKES.mailchimpListId, "a@example.ch")).toBeUndefined();
+    expect(env.mailchimp.calls()).toHaveLength(0);
 
     await env.advance(MINUTE);
-    expect(env.app.queue.size()).toBe(0);
     expect(env.mailchimp.peek(BIKES.mailchimpListId, "a@example.ch")).toBeDefined();
   });
 
-  it(`processes at most ${BATCH_SIZE} events a minute`, async () => {
-    const env = createLabEnvironment();
-    for (let i = 0; i < 250; i++) await env.stripe.createCustomer(BIKES.stripeAccount, { email: `c${i}@example.ch` });
+  it("syncs a burst of 250 new customers within 5 minutes, under Mailchimp's rate limit", async () => {
+    const env = createLabEnvironment({ mailchimp: { requestsPerMinute: 120 } });
+    const emails = Array.from({ length: 250 }, (_, i) => `c${i}@example.ch`);
+    for (const email of emails) await env.stripe.createCustomer(BIKES.stripeAccount, { email });
 
-    await env.advance(MINUTE);
-    expect(env.app.queue.size()).toBe(150);
+    await env.advance(5 * MINUTE);
+    expect(emails.filter((e) => !env.mailchimp.peek(BIKES.mailchimpListId, e))).toEqual([]);
   });
 
   it("retries an event that failed with a server error", async () => {
@@ -36,7 +34,8 @@ describe("processing queue", () => {
   it("ignores events from accounts that are not connected", async () => {
     const env = createLabEnvironment();
     await env.stripe.createCustomer("acct_unknown", { email: "c@example.ch" });
-    expect(env.app.queue.size()).toBe(0);
+    await env.advance(2 * MINUTE);
+    expect(env.mailchimp.calls()).toHaveLength(0);
   });
 });
 

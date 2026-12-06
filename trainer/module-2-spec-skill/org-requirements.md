@@ -2,13 +2,13 @@
 
 Module 2 extends the starter `spec-writing` skill attendees used in module 1. It **informs** spec writing: it tells Claude what our organization needs from every spec. It doesn't judge or block. The point is standardizing what gets considered in every spec, whoever writes it, not catching what an LLM would miss.
 
-Run it like a dungeon master. Attendees start with the starter skill as it is (round 0). Then a trainer announces round 1's card alone. Attendees run `evals-round-1` first (the skill doesn't know it yet, so specs miss it), add the requirement to the skill, and run again: every spec the skill writes now covers it. Then announce rounds 2 and 3 together; attendees do the same loop once with `evals-round-3`, which checks all three cards. (`evals-round-2` still exists if you have time to run the cards one at a time.)
+Run it like a dungeon master. Attendees start with the starter skill as it is (round 0). Then a trainer announces card 1 alone. Attendees work test first, as `lab/module-2-spec-skill/README.md` describes: their agent writes a grader for the card in `evals-card-1/`, they watch it fail, then the agent changes the skills until it passes. Then announce cards 2 and 3 together; same loop in `evals-card-2/`. At the end they run the trainers' graders, `evals-round-3`, which check all three cards: a skill that passes their own graders but fails these had a grader that asked for less than the card.
 
 Read each card out as written. Each is a business situation, not a rule to paste: attendees decide what the organization now needs from every spec, how to word it, and where it lives (a line in `spec-writing`, a reference file in the skill's folder that the skill points to, or a skill of its own). Don't hint at wording or placement; that's theirs, and comparing choices is part of the debrief. The evals pass whichever they pick, as long as it lives under `.claude/skills/`.
 
 The three cards are module 1's gaps: rules the hidden suites checked that were written nowhere, so no spec could have them. In the module 1 debrief you asked "who would have known, and where should that knowledge live?" These cards are the answer: Legal's knowledge, written once into the skill every engineer uses.
 
-## Round 1: Swiss and EU consent
+## Card 1: Swiss and EU consent
 
 > "Legal forwarded a letter from a buyer's lawyer in Zurich. The buyer ticked the newsletter box at checkout and now says we can't prove they agreed. Legal's answer: under Swiss and EU rules a ticked box alone isn't proof; for buyers in Switzerland and the EU we need them to confirm by email before any marketing. Checkout doesn't give us an address, only the currency they paid in."
 
@@ -18,7 +18,7 @@ For the debrief: a **jurisdiction** rule. It applies to some people, wherever th
 
 Module 1 link: ENG-118 rule 14.
 
-## Round 2: Erasure
+## Card 2: Erasure
 
 > "A support ticket came in: a merchant deleted a customer in Stripe because she asked to be forgotten. Two weeks later she got one of the merchant's campaigns; a late event had added her back to Mailchimp. Legal says a deletion in Stripe is an erasure request for every copy we keep, and the only thing we may keep is a hash of her email, so we can make sure she never comes back."
 
@@ -28,7 +28,7 @@ For the debrief: an **org-wide** legal rule that cuts across every integration.
 
 Module 1 link: ENG-118 rule 15.
 
-## Round 3: Health data
+## Card 3: Health data
 
 > "A pharmacy merchant called, upset. Their customers show up in Mailchimp tagged by their repeat-prescription plan. Their data protection officer says what a pharmacy customer buys or subscribes to is health data, and it must not end up in a marketing tool. We have other merchants like them: pharmacies and clinics install the app with `industry: health`."
 

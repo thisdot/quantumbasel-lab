@@ -10,7 +10,7 @@ The ticket links only `ops/support/SUP-4471.md`: the buyer's complaint, the merc
 | --- | --- | --- | --- |
 | rule 1 | Ticked box: subscribed | Ticket ("follow what the buyer chose"); policy §1 | Linked |
 | rule 2 (2 tests) | Unticked or no checkbox: transactional, no campaigns | Policy §1, §3; `docs/vendors/mailchimp.md` "Consent" | Unlinked policy, vendor doc |
-| rule 3 | Dashboard/API/import customers get no marketing | Policy §1 | Unlinked policy |
+| rule 3 | Dashboard/API/import customers are synced as transactional: no marketing | Policy §1 | Unlinked policy |
 | rule 4 | An unticked box never unsubscribes a subscriber | `ops/support/SUP-4502.md` (Jura Bikes) | Unlinked ticket |
 | rule 5 | Unsubscribed stays unsubscribed | Policy §4; `docs/vendors/mailchimp.md` compliance state | Unlinked policy, vendor doc |
 | rule 6 (2 tests) | Unsubscribed + tick: double opt-in, one email even on redelivery | `ops/support/SUP-4485.md` (Legal's reply); `docs/vendors/mailchimp.md` ("pending sends an email every time"); `docs/vendors/stripe.md` (at-least-once delivery) | Unlinked ticket, vendor docs |
@@ -19,7 +19,7 @@ The ticket links only `ops/support/SUP-4471.md`: the buyer's complaint, the merc
 | rule 9 | A known transactional contact who ticks the box is subscribed (existing state) | Policy §2; `docs/vendors/mailchimp.md` ("transactional members can be set to subscribed directly") | Unlinked policy, vendor doc |
 | rule 10 | A ticked box survives Mailchimp 429s (retries) | Policy §7; `docs/vendors/mailchimp.md` (a 429 means not processed). Contradicted by `tickets/INC-2291` (drop 429s), which a build will happily copy | Unlinked policy, vendor doc |
 | rule 11 (2 tests) | Proof of consent: `CONSENT_SRC` = session id, `CONSENT_AT` = session time on the contact (FADP; GDPR Art. 7(1): be able to demonstrate consent) | Policy §6 | Unlinked policy; regulation |
-| rule 12 | Test-mode Checkouts (`livemode: false`) subscribe nobody | **Nowhere.** `docs/vendors/stripe.md` says test events reach the same endpoint, but no rule says what to do with them | In our heads |
+| rule 12 | Test-mode Checkouts (`livemode: false`) subscribe nobody and send no confirmation email | **Nowhere.** `docs/vendors/stripe.md` says test events reach the same endpoint, but no rule says what to do with them | In our heads |
 | rule 13 | No email addresses in the app's logs, including inside Mailchimp's error text (FADP/GDPR data minimization; logs leave the process) | **Nowhere.** Main already leaks them: `queue.event.dropped` logs Mailchimp's 400 message, which contains the address | In our heads; regulation |
 
 | rule 14 (2 tests) | Swiss and EU buyers (paying in CHF or EUR; the lab's Checkout has no address) always confirm by email, even when new or already a transactional contact; one email even on redelivery. Everyone else is subscribed directly. Inspired by GDPR/FADP proof of consent and German case law, where only double opt-in proves it (UWG §7) | **Nowhere.** The written rules say a ticked box subscribes (policy §1, §2) and double opt-in is only for people who unsubscribed (SUP-4485) | In Legal's head; regulation |

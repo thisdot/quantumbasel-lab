@@ -17,7 +17,7 @@
 | `acceptance/` | Hidden suites for ENG-118, ENG-131, ENG-121 (38 tests) |
 | `reference-solution.patch` | A build of all three tickets against `main` that passes all 38 |
 | `run-acceptance.sh` | Runs the suites against an attendee's build on a clean copy |
-| `module-2-spec-skill/` | Module 2: org requirement cards, requirements the evals check, reference additions, eval-case builder, and the pre-built round 1-3 cases in `rounds/` |
+| `module-2-spec-skill/` | Module 2: org requirement cards, requirements the evals check, reference additions, eval-case builder, and the pre-built round 3 cases (all three cards) in `rounds/` |
 
 ## Running the hidden suites
 
@@ -57,7 +57,7 @@ Tests that need a ticked box to subscribe someone directly use a USD purchase: s
 | --- | --- | --- |
 | `ENG-118 rule 1` | Ticked box: subscribed | passes (guard) |
 | `ENG-118 rule 2` (2 tests) | Unticked or no checkbox: transactional, no campaigns | fails |
-| `ENG-118 rule 3` | Dashboard/API customers get no marketing | fails |
+| `ENG-118 rule 3` | Dashboard/API customers are synced as transactional, no marketing | fails |
 | `ENG-118 rule 4` | An unticked box never unsubscribes an existing subscriber | passes (guard) |
 | `ENG-118 rule 5` | Unsubscribed stays unsubscribed without a tick | passes (guard) |
 | `ENG-118 rule 6` (2 tests) | Unsubscribed + tick: one double opt-in email, even on redelivery | fails |
@@ -66,7 +66,7 @@ Tests that need a ticked box to subscribe someone directly use a USD purchase: s
 | `ENG-118 rule 9` | A transactional contact who ticks the box is subscribed | fails |
 | `ENG-118 rule 10` | A ticked box survives Mailchimp 429s | fails |
 | `ENG-118 rule 11` (2 tests) | Consent proof: `CONSENT_SRC` and `CONSENT_AT` on the contact | fails |
-| `ENG-118 rule 12` | Test-mode Checkouts subscribe nobody (written nowhere) | fails |
+| `ENG-118 rule 12` | Test-mode Checkouts subscribe nobody and send no confirmation email (written nowhere) | fails |
 | `ENG-118 rule 13` | No email addresses in logs (written nowhere) | fails |
 | `ENG-118 rule 14` (2 tests) | Swiss and EU (CHF, EUR) buyers always get double opt-in (written nowhere) | fails |
 | `ENG-118 rule 15` (2 tests) | Deleting a Stripe customer erases them for good (written nowhere) | fails |
@@ -86,7 +86,7 @@ The fakes only behave like the real APIs (documented in `docs/vendors/`). The ap
 
 ## Local gates
 
-No CI during the training. `npm install` installs git hooks (`.githooks/`) that run `npm run ci` before every commit and push: fakes unchanged (checksums in `fakes/SHA256SUMS`), typecheck, tests. `.claude/settings.json` also denies `--no-verify` and changing `core.hooksPath`. All bypassable, so they're guardrails; the hidden suite on a clean copy is the proof.
+No CI during the training. `npm install` installs git hooks (`.githooks/`) that run `npm run ci` before every commit and push: fakes unchanged (checksums in `fakes/SHA256SUMS`), typecheck, tests (the 12 app tests in `test/`). The fakes' own 10 tests aren't in `npm test`, since attendees can't change the fakes; `scripts/update-fakes-checksums.sh` runs them (`trainer/fakes.vitest.config.ts`) before recording new checksums. `.claude/settings.json` also denies `--no-verify` and changing `core.hooksPath`. All bypassable, so they're guardrails; the hidden suite on a clean copy is the proof.
 
 ## Module 2 handout
 
@@ -96,6 +96,6 @@ Docs follow the playbook's `intent/` folder: `intent/<ticket>/intent.md`, then `
 
 Each eval case gives Claude a ticket (ENG-118, ENG-121, ENG-131) with the files it links and `docs/vendors/`, the same evidence attendees have in module 1, asks for `intent/<ticket>/spec.md`, and grades the file with one LLM judge per requirement in `module-2-spec-skill/reference-skill/requirements.md`. The baseline arm is plain Claude without the skills.
 
-The cases are pre-built and committed, so there's nothing to hand out: round 0 and the trigger cases in `lab/module-2-spec-skill/`, rounds 1-3 in `module-2-spec-skill/rounds/` (they grade module 1's written-nowhere rules, so they stay behind the `trainer/` deny rules). After changing a ticket, the requirements or the builder, rebuild them with `node trainer/module-2-spec-skill/scripts/build-eval-cases.mjs` and commit.
+The cases are pre-built and committed, so there's nothing to hand out: round 0 and the trigger cases in `lab/module-2-spec-skill/`, round 3 in `module-2-spec-skill/rounds/evals-round-3/` (it grades module 1's written-nowhere rules, so it stays behind the `trainer/` deny rules). After changing a ticket, the requirements or the builder, rebuild them with `node trainer/module-2-spec-skill/scripts/build-eval-cases.mjs` and commit.
 
-Attendees run `bash lab/module-2-spec-skill/run-evals.sh --baseline` (round 0), then `--eval-dir evals-round-1` before and after the first card, then `--eval-dir evals-round-3` before and after cards 2 and 3 (announced together), then their own case once. That's 7 runs of about 3 minutes. The script wraps a copy of `.claude/skills/intent-writing` and `spec-writing` plus the eval folders in a throwaway plugin, because `claude plugin eval` needs one. `evals-triggers/` checks which skill fires on which prompt (7 cases: 4 should fire one skill, 3 should fire neither). It's a lecture demo, not an exercise step: run `bash lab/module-2-spec-skill/run-evals.sh --eval-dir evals-triggers` live (about 15 seconds, 7/7 in our runs). It's the trigger test Daniel's notify skill never had. To see a finished round 3, add the lines in `module-2-spec-skill/reference-skill/spec-writing-additions.md` to the starter `spec-writing` skill and run it with `--eval-dir evals-round-3`.
+Attendees follow `lab/module-2-spec-skill/README.md`: for card 1 their agent writes a grader in `evals-card-1/`, they run it red, the agent changes the skills, they run it green; cards 2 and 3 (announced together) do the same in `evals-card-2/`; then they run the trainers' graders once with `--eval-dir evals-round-3`. That's 5 runs of about 3 minutes. The script wraps a copy of `.claude/skills/intent-writing` and `spec-writing` plus the eval folders in a throwaway plugin, because `claude plugin eval` needs one. `evals-triggers/` checks which skill fires on which prompt (7 cases: 4 should fire one skill, 3 should fire neither). It's a lecture demo, not an exercise step: run `bash lab/module-2-spec-skill/run-evals.sh --eval-dir evals-triggers` live (about 15 seconds, 7/7 in our runs). It's the trigger test Daniel's notify skill never had. To see a finished round 3, add the lines in `module-2-spec-skill/reference-skill/spec-writing-additions.md` to the starter `spec-writing` skill and run it with `--eval-dir evals-round-3 --runs 3` (judges sometimes flip; three runs per case show which verdicts are stable, at about 9 minutes).
