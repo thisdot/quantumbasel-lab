@@ -23,7 +23,7 @@ case "${1:-status}" in
     node -e '
       const fs = require("fs"), p = ".claude/settings.json";
       const s = JSON.parse(fs.readFileSync(p, "utf8"));
-      const guard = /trainer|demo|fakes|hidden|evals-round|maintainer/;
+      const guard = /trainer|demo|fakes|hidden|evals-round|unlock|maintainer/;
       s.permissions.deny = s.permissions.deny.filter((r) => !guard.test(r));
       fs.writeFileSync(p, JSON.stringify(s, null, 2) + "\n");
     '

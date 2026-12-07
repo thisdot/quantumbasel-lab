@@ -54,6 +54,7 @@ Every command is `npm run <name>`, and tickets can be written as `ENG-118` or `e
 | `npm run ci` | The checks every commit and push must pass | Any |
 | `npm run scenario <name>` | Replays a realistic run into `var/<name>/` (`npm run scenario list` shows them) | Any |
 | `npm run hidden-tests <ticket>` | Checks your build against the trainers' hidden tests. Run it yourself (`!` or your own terminal); your agent can't | 1 |
+| `npm run unlock module-2-1` | Hands out module 2's new requirements when the trainer says so (`module-2-2` for the next round). Run it yourself; your agent can't | 2 |
 | `npm run skill-eval [ticket]` | Runs the spec skill's eval, on every ticket or just one | 2 |
 | `npm run skill-eval:hidden` | The trainers' hidden tests for the skill. Run it in your own terminal, not with `!` | 2 |
 

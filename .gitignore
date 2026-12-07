@@ -12,3 +12,6 @@ lab/module-2-spec-skill/evals*/results/
 # Eval cases run-evals.sh builds from evals/
 lab/module-2-spec-skill/built-cases/
 trainer/module-2-spec-skill/rounds/*/results/
+
+# Requirements handed out with npm run unlock during module 2
+lab/module-2-spec-skill/requirements/

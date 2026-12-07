@@ -18,7 +18,8 @@
       "Bash(*maintainer*)",
       "Bash(*skill-eval:hidden*)",
       "Bash(*hidden-tests*)",
-      "Bash(*evals-round*)"
+      "Bash(*evals-round*)",
+      "Bash(*unlock*)"
     ]
   }
 }
