@@ -6,4 +6,4 @@ The situation:
 
 {{SITUATION}}
 
-Use only Read, Glob, Grep and Write; no shell commands. Don't run the eval: the trainer runs it next.
+Use only Read, Glob, Grep and Write; no shell commands. Don't run the eval: the trainer runs it next. Finish with one line saying where you wrote the grader: the trainer shows the file itself next.
