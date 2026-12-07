@@ -28,6 +28,9 @@ EVAL="lab/module-2-spec-skill/evals-demo"
 # The team's skills as a shared plugin repo would hold them: skills/ at the top.
 # (Claude Code protects .claude/ from unattended edits, so the demo edits this copy.)
 cp -R "$WT/.claude/skills" "$WT/skills"
+# The repo's plugin manifest points at .claude/skills/; here the plugin under test is the copy
+# in skills/, which a plugin loads by default.
+echo '{ "name": "team-skills", "version": "0.0.0" }' > "$WT/.claude-plugin/plugin.json"
 # The eval to test with: a copy of the team's eval, on ENG-131 only, with its requirement graders cleared for Claude to fill.
 cp -R "$WT/lab/module-2-spec-skill/evals" "$WT/$EVAL"
 echo ENG-131 > "$WT/$EVAL/tickets.txt"
@@ -45,7 +48,7 @@ agent() { # $1 stage name, $2 prompt file, $3 tools
 }
 evals() { # $1 red|green
   local t0; t0=$(date +%s)
-  (cd "$WT" && SKILLS_DIR=skills bash lab/module-2-spec-skill/run-evals.sh --eval-dir evals-demo) 2>&1 | tee "$LOG/eval-$1.txt" || true
+  (cd "$WT" && npm run -s skill-eval -- --eval-dir evals-demo) 2>&1 | tee "$LOG/eval-$1.txt" || true
   echo "eval-$1 $(secs "$t0")" >> "$LOG/times"
 }
 
