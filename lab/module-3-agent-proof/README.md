@@ -19,7 +19,7 @@ Nothing for exploratory testing is prebuilt. Building it is part of the exercise
 2. **Write your exploratory-testing skill:** what could go wrong in this product, what to check, and that every real find becomes a failing test.
 3. **Explore your module 1 build.** Fresh session, hands off, with only your intent. An exploration took about 4 to 6 minutes per ticket in the dry run.
 4. **Sort the finds.** Which are real bugs, which are noise, and would the hidden tests have caught any of them?
-5. **Prove and fix one.** Turn one real find into a failing test, then have the agent fix the code. Check that the test fails on your module 1 build, then run `npm run score` for your ticket again (for example `npm run score eng-118`).
+5. **Prove and fix one.** Turn one real find into a failing test, then have the agent fix the code. Check that the test fails on your module 1 build, then run `npm run hidden-tests` for your ticket again (for example `npm run hidden-tests eng-118`).
 
 ## While you wait
 
