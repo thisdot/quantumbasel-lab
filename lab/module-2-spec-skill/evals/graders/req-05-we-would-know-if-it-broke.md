@@ -2,7 +2,7 @@
 type: llm
 focus:
   source: file
-  path: intent/ENG-118/spec.md
+  path: intent/{{TICKET}}/spec.md
 ---
 
 Judge only this one requirement of the spec: "We would know if it broke. What is logged or recorded, and what alerts."

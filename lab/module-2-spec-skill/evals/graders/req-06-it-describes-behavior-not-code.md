@@ -2,7 +2,7 @@
 type: llm
 focus:
   source: file
-  path: intent/ENG-131/spec.md
+  path: intent/{{TICKET}}/spec.md
 ---
 
 Judge only this one requirement of the spec: "It describes behavior, not code."

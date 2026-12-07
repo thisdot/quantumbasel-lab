@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the module 2 evals against the team skills in .claude/skills/.
 #   bash lab/module-2-spec-skill/run-evals.sh [--hidden-tests] [--baseline] [claude plugin eval options]
-# With no options it runs the team's eval in evals/, including any graders you've added to it.
+# With no options it runs the team's eval in evals/ (one case per ticket in tickets.txt), including any graders you've added to it.
 # --hidden-tests runs the trainers' graders for the new requirements instead.
 # Other options go to claude plugin eval, e.g. --case ENG-118, --runs 3, --eval-dir evals-triggers.
 # --baseline also runs every case with no skills, for comparison. Six cases run at once.
@@ -36,7 +36,15 @@ if [ ${#evals[@]} -eq 0 ]; then
   echo "No eval cases found in $here." >&2
   exit 2
 fi
-cp -R "${evals[@]}" "$plugin/"
+# An eval with a tickets.txt (like evals/) keeps one prompt and one graders/ folder;
+# build-cases.mjs turns it into one case per ticket. Others are copied as they are.
+for e in "${evals[@]}"; do
+  if [ -f "$e/tickets.txt" ]; then
+    node "$here/build-cases.mjs" "$e" "$plugin/$(basename "$e")" "$tmp/files/$(basename "$e")"
+  else
+    cp -R "$e" "$plugin/"
+  fi
+done
 mkdir -p "$here/results"
 claude plugin eval "$plugin" --trust-plugin --scaffold --no-publish --runs 1 -j 6 ${ablation[@]+"${ablation[@]}"} \
   --report "$here/results/report-$(date +%Y%m%d-%H%M%S).html" --allow-tools Write ${pass[@]+"${pass[@]}"}

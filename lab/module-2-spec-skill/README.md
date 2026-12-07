@@ -11,20 +11,20 @@ In module 1 you used the team's starter skills, [`intent-writing`](../../.claude
 | Path | What |
 | --- | --- |
 | `.claude/skills/intent-writing/`, `.claude/skills/spec-writing/` | The starter skills. Claude Code loads them automatically in this repo. |
-| `run-evals.sh` | Runs the eval against your copy of the skills. `claude plugin eval` needs a plugin, so it wraps a copy of the skills and the eval cases in a throwaway one; your files aren't changed. Results go to `results/`. |
-| `evals/` | The team's eval: three cases, one per ticket. You'll add graders to it. Each case gives Claude a ticket and the files it links, asks for a spec, and checks the spec it wrote against each requirement, one at a time. The trainers' own graders for the new requirements (`--hidden-tests`) are kept with the trainers' material, because they'd give module 1 away; `run-evals.sh` picks them up for the check at the end, so there's nothing to download. |
+| `run-evals.sh` | Runs the eval against your copy of the skills. `claude plugin eval` needs a plugin, so it wraps a copy of the skills and the eval in a throwaway one, with one case per ticket; your files aren't changed. Results go to `results/`. |
+| `evals/` | The team's eval, which you'll add graders to. `prompt.md` asks Claude for a spec; `graders/` checks the spec it wrote against each requirement, one at a time; `tickets.txt` lists the three tickets it runs on (ENG-118, ENG-121, ENG-131). `{{TICKET}}` in the prompt and graders is filled in per ticket. The trainers' own graders for the new requirements (`--hidden-tests`) are kept with the trainers' material, because they'd give module 1 away; `run-evals.sh` picks them up for the check at the end, so there's nothing to download. |
 | `evals-triggers/` | Shown in the lecture, not part of the exercise: short prompts that should fire `intent-writing` or `spec-writing`, and prompts that should fire neither. Try it any time with `--eval-dir evals-triggers` (about 15 seconds). |
 
 ## How it runs
 
 The organization's requirements will change while you work. A trainer will bring you a situation, the way it would reach you at work: blind spots like the ones module 1's hidden tests showed you, now written down for you. You work test first, and your agent does the writing: it adds a grader for the situation to the eval, you review it and watch it fail, then it changes the skills until the grader passes. Your job is to steer and review. Wherever the requirement ends up (a line in `spec-writing`, a reference file in the skill's folder that the skill points to, or a skill of its own), keep it under `.claude/skills/`. To save time today it's fine to put all three in `spec-writing`, even where you'd give a rule its own skill at work: the eval copies that folder, and nothing else from the repo, so a pointer to a doc elsewhere won't be there (a plugin you share with other teams wouldn't carry it either).
 
-1. **The first new requirement, test first.** A trainer brings the situation. Ask your agent to add a grader to the eval: in each case folder under `evals/` (`ENG-118/`, `ENG-121/`, `ENG-131/`), add a grader for the new requirement to `graders/`, next to the others. The easiest start is a copy of one of the `req-*.md` files with the requirement changed; keep its `path:` pointing at that case's ticket. Keep the team's `req-*.md` graders: they check the criteria in `gates/spec-criteria.md`, which the starter skill already meets, so every run also confirms the agent's edits didn't break them. Read the grader: does it check what the situation actually needs, and would a spec that ignores it fail? Run it and watch it fail:
+1. **The first new requirement, test first.** A trainer brings the situation. Ask your agent to add a grader to the eval: add one grader for the new requirement to `evals/graders/`, next to the others. It runs on all three tickets. The easiest start is a copy of one of the `req-*.md` files with the requirement changed; keep `{{TICKET}}` in its `path:`. Keep the team's `req-*.md` graders: they check the criteria in `gates/spec-criteria.md`, which the starter skill already meets, so every run also confirms the agent's edits didn't break them. Read the grader: does it check what the situation actually needs, and would a spec that ignores it fail? Run it and watch it fail:
    ```bash
    bash lab/module-2-spec-skill/run-evals.sh
    ```
    Then ask your agent to change the skills until it passes, and run it again. Look at what it changed and where.
-2. **Two more at once.** The trainer brings the next two situations together. Same loop: add one grader to the eval for each, in every case, and run the same command.
+2. **Two more at once.** The trainer brings the next two situations together. Same loop: add one grader to the eval for each, and run the same command.
 3. **Check against the trainers' graders.** These cover all three new requirements:
    ```bash
    bash lab/module-2-spec-skill/run-evals.sh --hidden-tests
@@ -35,7 +35,7 @@ While you iterate, add `--case ENG-118` to run one ticket instead of three.
 
 Each run takes about 3 minutes. The script exits with an error whenever a case doesn't pass; that's expected before the skills know a requirement. Open the HTML report it prints (in `results/`) to see each grader's verdict. A judge sometimes flips on the same spec: if one requirement fails once after passing, run it again before you change the skill.
 
-Each case's `scaffold.sh` writes the ticket, the files it links, `docs/vendors/` and `gates/spec-criteria.md` into the run's empty workspace; nothing else from the repo is there. Read one before you trust it.
+Each run starts in an empty workspace with only the ticket, the files its `links:` line names, `docs/vendors/` and `gates/spec-criteria.md`, copied from this repo by `build-cases.mjs`; nothing else from the repo is there.
 
 ## While you wait
 
