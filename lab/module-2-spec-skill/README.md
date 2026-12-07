@@ -11,9 +11,9 @@ In module 1 you used the team's starter skills, [`intent-writing`](../../.claude
 | Path | What |
 | --- | --- |
 | `.claude/skills/intent-writing/`, `.claude/skills/spec-writing/` | The starter skills. Claude Code loads them automatically in this repo. |
-| `run-evals.sh` | Runs the eval against your copy of the skills. `claude plugin eval` needs a plugin, so it wraps a copy of the skills and the eval in a throwaway one, with one case per ticket; your files aren't changed. Results go to `results/`. |
-| `evals/` | The team's eval, which you'll add graders to. `prompt.md` asks Claude for a spec; `graders/` checks the spec it wrote against each requirement, one at a time, and that it stays short (`spec-brief.md`, under 8,000 characters); `tickets.txt` lists the three tickets it runs on (ENG-118, ENG-121, ENG-131). `{{TICKET}}` in the prompt and graders is filled in per ticket. The trainers' own graders for the new requirements (`--hidden-tests`) are kept with the trainers' material, because they'd give module 1 away; `run-evals.sh` picks them up for the check at the end, so there's nothing to download. |
-| `evals-triggers/` | Shown in the lecture, not part of the exercise: short prompts that should fire `intent-writing` or `spec-writing`, and prompts that should fire neither. Try it any time with `--eval-dir evals-triggers` (about 15 seconds). |
+| `run-evals.sh` | What `npm run skill-eval` runs. `claude plugin eval` tests plugins, and this repo is one: [`.claude-plugin/plugin.json`](../../.claude-plugin/plugin.json) points at `.claude/skills/`, so your skills are tested in place. The script builds one case per ticket from `evals/` (into `built-cases/`), prints the `claude plugin eval` command, and runs it. Results go to `results/`. |
+| `evals/` | The team's eval, which you'll add graders to. `prompt.md` asks Claude for a spec; `graders/` checks the spec it wrote against each requirement, one at a time, and that it stays short (`spec-brief.md`, under 8,000 characters); `tickets.txt` lists the three tickets it runs on (ENG-118, ENG-121, ENG-131). `{{TICKET}}` in the prompt and graders is filled in per ticket. The trainers' own graders for the new requirements (`--hidden-tests`) are kept with the trainers' material, because they'd give module 1 away; `npm run skill-eval:hidden` runs them for the check at the end, so there's nothing to download. |
+| `evals-triggers/` | Shown in the lecture, not part of the exercise: short prompts that should fire `intent-writing` or `spec-writing`, and prompts that should fire neither. Try it any time with `npm run skill-eval -- --eval-dir evals-triggers` (about 15 seconds). |
 
 ## How it runs
 
@@ -21,21 +21,21 @@ The organization's requirements will change while you work. A trainer will bring
 
 1. **The first new requirement, test first.** A trainer brings the situation. Ask your agent to add a grader to the eval: add one grader for the new requirement to `evals/graders/`, next to the others. It runs on all three tickets. The easiest start is a copy of one of the `req-*.md` files with the requirement changed; keep `{{TICKET}}` in its `path:`. Keep the team's `req-*.md` graders: they check the criteria in `gates/spec-criteria.md`, which the starter skill already meets, so every run also confirms the agent's edits didn't break them. Read the grader: does it check what the situation actually needs, and would a spec that ignores it fail? Run it and watch it fail:
    ```bash
-   bash lab/module-2-spec-skill/run-evals.sh
+   npm run skill-eval
    ```
    Then ask your agent to change the skills until it passes, and run it again. Look at what it changed and where.
 2. **Two more at once.** The trainer brings the next two situations together. Same loop: add one grader to the eval for each, and run the same command.
 3. **Check against the trainers' graders.** These cover all three new requirements:
    ```bash
-   bash lab/module-2-spec-skill/run-evals.sh --hidden-tests
+   npm run skill-eval:hidden
    ```
    If your skills pass your graders but fail these, your grader asked for less than the requirement, and the agent made the skill pass a weak test. If time allows, take one line out of the skills and rerun the eval: if nothing fails, the line isn't earning its place. Every line in a skill is read on every run.
 
-While you iterate, add `--case ENG-118` to run one ticket instead of three.
+While you iterate, `npm run skill-eval -- --case ENG-118` runs one ticket instead of three.
 
-Each run takes about 3 minutes. The script exits with an error whenever a case doesn't pass; that's expected before the skills know a requirement. Open the HTML report it prints (in `results/`) to see each grader's verdict. A judge sometimes flips on the same spec: if one requirement fails once after passing, run it again before you change the skill.
+Each run takes about 2 minutes. It exits with an error whenever a case doesn't pass; that's expected before the skills know a requirement. Open the HTML report it prints (in `results/`) to see each grader's verdict. A judge sometimes flips on the same spec: if one requirement fails once after passing, run it again before you change the skill.
 
-Each run starts in an empty workspace with only the ticket, the files its `links:` line names, `docs/vendors/` and `gates/spec-criteria.md`, copied from this repo by `build-cases.mjs`; nothing else from the repo is there.
+Each run starts in an empty workspace with only the ticket, the files its `links:` line names, `docs/vendors/` and `gates/spec-criteria.md`, copied from this repo by `build-cases.mjs`. Your skills come from `.claude/skills/` as they are when the run starts; nothing else from the repo is there.
 
 ## While you wait
 

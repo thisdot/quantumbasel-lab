@@ -14,6 +14,8 @@
     "test:watch": "vitest",
     "scenario": "tsx src/cli.ts",
     "score": "bash scripts/score.sh",
+    "skill-eval": "bash lab/module-2-spec-skill/run-evals.sh",
+    "skill-eval:hidden": "bash lab/module-2-spec-skill/run-evals.sh --hidden-tests",
     "ci": "bash ci/run.sh",
     "preflight": "bash scripts/preflight.sh",
     "prepare": "bash scripts/install-hooks.sh",

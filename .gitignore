@@ -8,3 +8,7 @@ ci/last-run.json
 # Eval results from claude plugin eval
 lab/module-2-spec-skill/results/
 lab/module-2-spec-skill/evals*/results/
+
+# Eval cases run-evals.sh builds from evals/
+lab/module-2-spec-skill/built-cases/
+trainer/module-2-spec-skill/rounds/*/results/

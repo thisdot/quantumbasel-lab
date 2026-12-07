@@ -1,50 +1,51 @@
 #!/usr/bin/env bash
-# Runs the module 2 evals against the team skills in .claude/skills/.
-#   bash lab/module-2-spec-skill/run-evals.sh [--hidden-tests] [--baseline] [claude plugin eval options]
-# With no options it runs the team's eval in evals/ (one case per ticket in tickets.txt), including any graders you've added to it.
-# --hidden-tests runs the trainers' graders for the new requirements instead.
-# Other options go to claude plugin eval, e.g. --case ENG-118, --runs 3, --eval-dir evals-triggers.
-# --baseline also runs every case with no skills, for comparison. Six cases run at once.
+# Runs the module 2 eval against the team skills in .claude/skills/.
+#   npm run skill-eval                   the team's eval in evals/, with any graders you've added
+#   npm run skill-eval:hidden            the trainers' hidden tests for the new requirements
+#   npm run skill-eval -- --case ENG-118 one ticket; other claude plugin eval options pass through too
+# Also: --baseline runs every case with no skills too; --eval-dir evals-triggers runs the trigger cases.
 # Exits 1 when any case doesn't pass; that's expected before you've added a requirement.
 #
-# claude plugin eval needs a plugin, so this wraps a copy of the skills and the
-# eval cases in a throwaway plugin. Your files aren't changed.
+# The repo is the plugin under test: .claude-plugin/plugin.json points at .claude/skills/,
+# so the eval tests your skills in place. The one thing this script adds is the cases:
+# evals/ keeps one prompt and one graders/ folder for every ticket in tickets.txt, and
+# build-cases.mjs turns it into one case per ticket before the run.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 here=lab/module-2-spec-skill
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
-plugin="$tmp/team-skills"
 ablation=(--ablation none)
+eval_dir=evals
 pass=()
-for arg in "$@"; do
-  case "$arg" in
+while [ $# -gt 0 ]; do
+  case "$1" in
     --baseline) ablation=() ;;
-    --hidden-tests) pass+=(--eval-dir evals-round-3) ;;
-    *) pass+=("$arg") ;;
+    --hidden-tests) eval_dir=evals-round-3 ;;
+    --eval-dir) eval_dir="$2"; shift ;;
+    --eval-dir=*) eval_dir="${1#--eval-dir=}" ;;
+    *) pass+=("$1") ;;
   esac
+  shift
 done
-mkdir -p "$plugin/.claude-plugin" "$plugin/skills"
-echo '{ "name": "team-skills", "version": "0.0.0" }' > "$plugin/.claude-plugin/plugin.json"
-# Every skill in .claude/skills/, with any reference files in its folder.
-cp -R "${SKILLS_DIR:-.claude/skills}/." "$plugin/skills/"   # SKILLS_DIR: test skills kept elsewhere
-shopt -s nullglob
-# The team's eval and the trigger cases live here; round 3 lives with the trainers'
-# material, because it grades rules module 1 asks you to find for yourself.
-evals=("$here"/eval[s] "$here"/evals-* trainer/module-2-spec-skill/rounds/evals-round-*)
-if [ ${#evals[@]} -eq 0 ]; then
-  echo "No eval cases found in $here." >&2
+# Where each eval lives. Round 3 sits with the trainers' material, because it
+# grades rules module 1 asks you to find for yourself.
+case "$eval_dir" in
+  evals-round-*) src="trainer/module-2-spec-skill/rounds/$eval_dir" ;;
+  */*) src="$eval_dir" ;;
+  *) src="$here/$eval_dir" ;;
+esac
+if [ ! -d "$src" ]; then
+  echo "No eval found at $src." >&2
   exit 2
 fi
-# An eval with a tickets.txt (like evals/) keeps one prompt and one graders/ folder;
-# build-cases.mjs turns it into one case per ticket. Others are copied as they are.
-for e in "${evals[@]}"; do
-  if [ -f "$e/tickets.txt" ]; then
-    node "$here/build-cases.mjs" "$e" "$plugin/$(basename "$e")" "$tmp/files/$(basename "$e")"
-  else
-    cp -R "$e" "$plugin/"
-  fi
-done
+dir="$src"
+if [ -f "$src/tickets.txt" ]; then
+  dir="$here/built-cases/$(basename "$src")"
+  rm -rf "$dir" "$here/built-cases/files/$(basename "$src")"
+  node "$here/build-cases.mjs" "$src" "$dir" "$here/built-cases/files/$(basename "$src")"
+fi
 mkdir -p "$here/results"
-claude plugin eval "$plugin" --trust-plugin --scaffold --no-publish --runs 1 -j 6 ${ablation[@]+"${ablation[@]}"} \
-  --report "$here/results/report-$(date +%Y%m%d-%H%M%S).html" --allow-tools Write ${pass[@]+"${pass[@]}"}
+cmd=(claude plugin eval . --eval-dir "$dir" --scaffold --trust-plugin --no-publish --runs 1 -j 6
+  ${ablation[@]+"${ablation[@]}"} --allow-tools Write
+  --report "$here/results/report-$(date +%Y%m%d-%H%M%S).html" ${pass[@]+"${pass[@]}"})
+echo "\$ ${cmd[*]}"
+"${cmd[@]}"
