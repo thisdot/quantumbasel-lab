@@ -14,7 +14,7 @@ bash demo/module-2-loop/run.sh
 
 Live, about 6–8 minutes: two `claude -p` sessions and two eval runs on one ticket. Press Enter between steps. It needs Claude Code signed in (subscription, `ANTHROPIC_API_KEY` unset) and works in a throwaway worktree under `~/qb-m2demo/<time>`; nothing is pushed. It prints the time of each step at the end, and the clean-up command. Every run differs; if the grader Claude writes is weak, that's a good moment for step 3.
 
-The demo edits a copy of the team skills in `skills/` at the top of the worktree, the way a shared plugin repo holds them, because Claude Code won't let an unattended session edit `.claude/`. In the worktree, the repo's `.claude-plugin/plugin.json` is trimmed so the eval tests that copy instead of `.claude/skills/`. The script prepares the eval (a copy of the team's eval, on ENG-131 only, with its requirement graders cleared) so Claude only writes the grader.
+The demo edits a copy of the lab's skills in `skills/` at the top of the worktree, the way a shared plugin repo holds them, because Claude Code won't let an unattended session edit `.claude/`. In the worktree, the repo's `.claude-plugin/plugin.json` is trimmed so the eval tests that copy instead of `.claude/skills/`. The script prepares the eval (a copy of the lab's eval, on ENG-131 only, with its requirement graders cleared) so Claude only writes the grader.
 
 ## On stage
 

@@ -1,6 +1,6 @@
 # Requirements the eval checks
 
-The graders check each spec against these, one judge per requirement. 1-7 are the team's spec criteria (`gates/spec-criteria.md`); the very basic starter skill doesn't mention most of them, so round 0 is where attendees add them. 8-10 are org requirement cards 1-3: the module 1 rules that were written nowhere (ENG-118 rules 14 and 15, ENG-131 rule 9), recast as org-wide lines.
+The graders check each spec against these, one judge per requirement. 1-7 are the lab's spec criteria (`gates/spec-criteria.md`); the very basic starter skill doesn't mention most of them, so round 0 is where attendees add them. 8-10 are org requirement cards 1-3: the module 1 rules that were written nowhere (ENG-118 rules 14 and 15, ENG-131 rule 9), recast as org-wide lines.
 
 1. **Done is checkable.** Every behavior has an acceptance criterion a test or a person could check yes or no.
 2. **Edge cases are pinned.** Repeated input, out-of-order input, partial failure and invalid input, wherever they can occur.
