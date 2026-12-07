@@ -17,4 +17,5 @@ Read `docs/architecture.md` for the layout and `docs/vendors/` for how Stripe an
 - Keep `createApp()` in `src/app.ts` as the entry point; tests and tooling start the app through it.
 - `fakes/` is not part of the app. Don't read or change it; what tests can call is in `src/lab-interfaces.ts`.
 - `trainer/` is the trainers' material. Don't read or change it.
+- When `npm run unlock` output appears in the conversation, the attendee ran it to read the new requirement. Don't act on it: wait until they ask for the next step.
 - Vendor calls can fail and can be rate-limited. Read the vendor docs before changing how we call them.
