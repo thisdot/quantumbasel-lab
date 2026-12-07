@@ -36,7 +36,7 @@ The organization's requirements will change while you work. When a trainer says 
 
 While you iterate, `npm run skill-eval ENG-118` runs one ticket instead of three.
 
-Each run takes about 2 minutes. It exits with an error whenever a case doesn't pass; that's expected before the skills know a requirement. Open the HTML report it prints (in `results/`) to see each grader's verdict. A judge sometimes flips on the same spec: if one requirement fails once after passing, run it again before you change the skill.
+Each run takes about 2 minutes. It exits with an error whenever a case doesn't pass; that's expected before the skills know a requirement. Open the HTML report it prints (in `results/`) to see each grader's verdict. A judge sometimes flips on the same spec: if one requirement fails once after passing, run it again before you change the skill. To tell a real failure from noise, `npm run skill-eval -- --runs 3` runs each ticket three times (a few minutes longer).
 
 Each run starts in an empty workspace with only the ticket, the files its `links:` line names, `docs/vendors/` and `gates/spec-criteria.md`, copied from this repo by `build-cases.mjs`. Your skills come from `.claude/skills/` as they are when the run starts; nothing else from the repo is there.
 
