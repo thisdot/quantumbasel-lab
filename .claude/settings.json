@@ -16,7 +16,8 @@
       "Bash(*trainer/*)",
       "Bash(*trainer*)",
       "Bash(*fakes/*)",
-      "Bash(*demo/*)"
+      "Bash(*demo/*)",
+      "Bash(*maintainer*)"
     ]
   }
 }
