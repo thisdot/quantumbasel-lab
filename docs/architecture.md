@@ -25,7 +25,7 @@ The app keeps each merchant's Mailchimp audience in step with what happens in th
 | `src/stripe/`, `src/mailchimp/` | The two vendors' types. |
 | `src/lab-interfaces.ts` | What tests and scenarios can do with the stand-ins for Stripe and Mailchimp (they live in `fakes/`, which isn't part of the app). |
 | `src/lab-environment.ts` | Starts everything in one process with fake time and three example merchants (a coffee roaster, a bike shop and a pharmacy). |
-| `src/scenarios/` | Realistic runs: `npm run scenario -- <name>`. |
+| `src/scenarios/` | Realistic runs: `npm run scenario <name>`. |
 
 ## How the fakes work
 
@@ -34,7 +34,7 @@ Nothing leaves the process: no network, no servers, no API keys.
 - **Time:** `FakeClock`. `env.advance(ms)` steps time a minute at a time and runs due jobs, so an hour or a night of activity takes milliseconds to test.
 - **Stripe:** delivers signed webhooks straight to the app. Tests drive it like a merchant and their buyers would: `createCustomer`, `checkout` (with or without the newsletter checkbox, one-off or subscription), `renewSubscription`, `cancelSubscription`, `pauseSubscription`. `redeliver(id)` repeats an event (same id); `holdWebhooks()` / `releaseWebhooks("reverse")` deliver out of order; `emitNoise()` sends events the app doesn't use.
 - **Mailchimp:** enforces statuses, the compliance rule and rate limits. `failNext(n, status)` injects failures. Every request is recorded (`calls()`, or a JSON-lines file in scenarios), so you can prove what the code asked Mailchimp to do.
-- **Ops:** logs, alerts and metrics are files. `npm run scenario -- black-friday` writes them to `var/black-friday/`.
+- **Ops:** logs, alerts and metrics are files. `npm run scenario black-friday` writes them to `var/black-friday/`.
 
 ## Conventions
 

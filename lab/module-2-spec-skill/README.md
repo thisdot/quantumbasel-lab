@@ -13,7 +13,7 @@ In module 1 you used the team's starter skills, [`intent-writing`](../../.claude
 | `.claude/skills/intent-writing/`, `.claude/skills/spec-writing/` | The starter skills. Claude Code loads them automatically in this repo. |
 | `run-evals.sh` | What `npm run skill-eval` runs. `claude plugin eval` tests plugins, and this repo is one: [`.claude-plugin/plugin.json`](../../.claude-plugin/plugin.json) points at `.claude/skills/`, so your skills are tested in place. The script builds one case per ticket from `evals/` (into `built-cases/`), prints the `claude plugin eval` command, and runs it. Results go to `results/`. |
 | `evals/` | The team's eval, which you'll add graders to. `prompt.md` asks Claude for a spec; `graders/` checks the spec it wrote against each requirement, one at a time, and that it stays short (`spec-brief.md`, under 8,000 characters); `tickets.txt` lists the three tickets it runs on (ENG-118, ENG-121, ENG-131). `{{TICKET}}` in the prompt and graders is filled in per ticket. The trainers' own graders for the new requirements (`--hidden-tests`) are kept with the trainers' material, because they'd give module 1 away; `npm run skill-eval:hidden` runs them for the check at the end, so there's nothing to download. |
-| `evals-triggers/` | Shown in the lecture, not part of the exercise: short prompts that should fire `intent-writing` or `spec-writing`, and prompts that should fire neither. Try it any time with `npm run skill-eval -- --eval-dir evals-triggers` (about 15 seconds). |
+| `evals-triggers/` | Shown in the lecture, not part of the exercise: short prompts that should fire `intent-writing` or `spec-writing`, and prompts that should fire neither. Try it any time with `npm run skill-eval triggers` (about 15 seconds). |
 
 ## How it runs
 
@@ -32,7 +32,7 @@ The organization's requirements will change while you work. A trainer will bring
    Run this one in a terminal of your own, not with `!` inside Claude Code: its output and report describe the trainers' graders, and anything you run with `!` lands in your agent's context. Your agent isn't allowed to run it.
    If your skills pass your graders but fail these, your grader asked for less than the requirement, and the agent made the skill pass a weak test. If time allows, take one line out of the skills and rerun the eval: if nothing fails, the line isn't earning its place. Every line in a skill is read on every run.
 
-While you iterate, `npm run skill-eval -- --case ENG-118` runs one ticket instead of three.
+While you iterate, `npm run skill-eval ENG-118` runs one ticket instead of three.
 
 Each run takes about 2 minutes. It exits with an error whenever a case doesn't pass; that's expected before the skills know a requirement. Open the HTML report it prints (in `results/`) to see each grader's verdict. A judge sometimes flips on the same spec: if one requirement fails once after passing, run it again before you change the skill.
 

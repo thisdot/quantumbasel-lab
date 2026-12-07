@@ -2,16 +2,16 @@
 # Preflight for the QuantumBasel Claude Code lab.
 # Run from the repo root:  npm run preflight   (or: bash scripts/preflight.sh)
 # Ends with a one-case `claude plugin eval` smoke test: one short model call on
-# your Claude seat, about a minute. Add --skip-eval for a quick rerun without it.
+# your Claude seat, about a minute. Add skip-eval (npm run preflight skip-eval) for a quick rerun without it.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
 skip_eval=0
 for arg in "$@"; do
   case "$arg" in
-    --skip-eval) skip_eval=1 ;;
+    skip-eval|--skip-eval) skip_eval=1 ;;
     --with-eval) ;;   # the old flag: the eval now runs by default
-    *) echo "Unknown option $arg (use --skip-eval to skip the eval smoke test)" >&2; exit 2 ;;
+    *) echo "Unknown option $arg (use npm run preflight skip-eval to skip the eval smoke test)" >&2; exit 2 ;;
   esac
 done
 
@@ -80,7 +80,7 @@ fi
 
 # The same features module 2's evals use: a scaffold script, a skill, a Write grant.
 if [ "$skip_eval" -eq 1 ]; then
-  warn "Skipped the claude plugin eval smoke test (--skip-eval)" "Run npm run preflight without it once before you start the exercises"
+  warn "Skipped the claude plugin eval smoke test (skip-eval)" "Run npm run preflight without it once before you start the exercises"
 elif ! command -v claude >/dev/null; then
   :   # already reported above
 elif [ "$fails" -gt 0 ]; then

@@ -12,4 +12,4 @@ What production would show you, as plain files.
 | `metrics/` | Daily counters exported by the app |
 | `alerts/` | Alerts the app fired (JSON lines). Empty: nothing has ever fired. |
 
-To produce fresh logs, calls and alerts from a run, use `npm run scenario -- <name>`; output goes to `var/<name>/`.
+To produce fresh logs, calls and alerts from a run, use `npm run scenario <name>`; output goes to `var/<name>/`.

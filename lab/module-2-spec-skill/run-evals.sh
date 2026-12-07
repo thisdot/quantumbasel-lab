@@ -2,8 +2,10 @@
 # Runs the module 2 eval against the team skills in .claude/skills/.
 #   npm run skill-eval                   the team's eval in evals/, with any graders you've added
 #   npm run skill-eval:hidden            the trainers' hidden tests for the new requirements
-#   npm run skill-eval -- --case ENG-118 one ticket; other claude plugin eval options pass through too
-# Also: --baseline runs every case with no skills too; --eval-dir evals-triggers runs the trigger cases.
+#   npm run skill-eval ENG-118           one ticket (any case: eng-118 works too)
+#   npm run skill-eval triggers          the trigger cases from the lecture
+# Also: --baseline runs every case with no skills too; other claude plugin eval options
+# pass through after --, e.g. npm run skill-eval:hidden -- --runs 3.
 # Exits 1 when any case doesn't pass; that's expected before you've added a requirement.
 #
 # The repo is the plugin under test: .claude-plugin/plugin.json points at .claude/skills/,
@@ -24,6 +26,8 @@ while [ $# -gt 0 ]; do
     --eval-dir) eval_dir="$2"; shift ;;
     --eval-dir=*) eval_dir="${1#--eval-dir=}" ;;
     --runs|--runs=*) runs=(); pass+=("$1") ;;
+    triggers) eval_dir=evals-triggers ;;
+    [Ee][Nn][Gg]-[0-9]*) pass+=(--case "$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')") ;;
     *) pass+=("$1") ;;
   esac
   shift

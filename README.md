@@ -12,7 +12,7 @@ cd quantumbasel-lab
 npm run preflight
 ```
 
-You need macOS, Node 20+, git 2.31+, and Claude Code 2.1.269 or newer, signed in. Run Claude Code in a terminal (the VS Code terminal is fine) rather than the extension's chat panel: the exercises use `!` to run commands yourself, which only the terminal version has. The preflight checks all of it and tells you how to fix anything red. It ends with a one-case `claude plugin eval` that proves the module 2 evals work on your machine (one short model call on your seat, about a minute). `npm run preflight -- --skip-eval` skips that for a quick rerun.
+You need macOS, Node 20+, git 2.31+, and Claude Code 2.1.269 or newer, signed in. Run Claude Code in a terminal (the VS Code terminal is fine) rather than the extension's chat panel: the exercises use `!` to run commands yourself, which only the terminal version has. The preflight checks all of it and tells you how to fix anything red. It ends with a one-case `claude plugin eval` that proves the module 2 evals work on your machine (one short model call on your seat, about a minute). `npm run preflight skip-eval` skips that for a quick rerun.
 
 ### If your machine won't cooperate
 
@@ -24,8 +24,8 @@ A small Stripe app that keeps merchants' **Mailchimp** audiences in step with th
 
 ```bash
 npm test                          # the test suite
-npm run scenario -- --list        # realistic runs you can replay
-npm run scenario -- black-friday  # writes logs, Mailchimp calls and alerts to var/black-friday/
+npm run scenario list             # realistic runs you can replay
+npm run scenario black-friday     # writes logs, Mailchimp calls and alerts to var/black-friday/
 npm run ci                        # the checks git hooks run on every commit and push; result in ci/last-run.json
 ```
 
@@ -42,6 +42,20 @@ npm run ci                        # the checks git hooks run on every commit and
 | `trainer/` | The trainers' material, including what they check your build against. Please don't open it: the exercises only work if you find the rules yourself. |
 
 There's no CI server. `npm install` sets up git hooks that run `npm run ci` (fakes unchanged, typecheck, tests) before every commit and push.
+
+## Commands
+
+Every command is `npm run <name>`, and tickets can be written as `ENG-118` or `eng-118`.
+
+| Command | What it does | Module |
+| --- | --- | --- |
+| `npm run preflight` | Checks your machine is ready (`npm run preflight skip-eval` for a quick rerun) | Setup |
+| `npm test` | The app's tests | Any |
+| `npm run ci` | The checks every commit and push must pass | Any |
+| `npm run scenario <name>` | Replays a realistic run into `var/<name>/` (`npm run scenario list` shows them) | Any |
+| `npm run hidden-tests <ticket>` | Checks your build against the trainers' hidden tests. Run it yourself (`!` or your own terminal); your agent can't | 1 |
+| `npm run skill-eval [ticket]` | Runs the spec skill's eval, on every ticket or just one | 2 |
+| `npm run skill-eval:hidden` | The trainers' hidden tests for the skill. Run it in your own terminal, not with `!` | 2 |
 
 ## Exercises
 

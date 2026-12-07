@@ -9,7 +9,7 @@
 - `src/lab-environment.ts` starts the whole system in one process with fake time. `env.advance(60 * MINUTE)` runs an hour in milliseconds.
 - `env.stripe` acts like merchants and buyers (`checkout`, `renewSubscription`, `cancelSubscription`, ...). `redeliver(id)` repeats an event, `holdWebhooks()` / `releaseWebhooks("reverse")` deliver out of order, `emitNoise()` floods the queue. Everything you can call is in `src/lab-interfaces.ts`.
 - `env.mailchimp.failNext(n, 429)` injects rate limits and `startOutage()` / `recover()` simulate an outage; `calls()` returns every request the app made. In scenarios the same record goes to `var/<scenario>/mailchimp.calls.jsonl`.
-- `npm run scenario -- black-friday` replays a bad day and writes logs, calls and alerts to `var/`.
+- `npm run scenario black-friday` replays a bad day and writes logs, calls and alerts to `var/`.
 
 Nothing for exploratory testing is prebuilt. Building it is part of the exercise.
 
