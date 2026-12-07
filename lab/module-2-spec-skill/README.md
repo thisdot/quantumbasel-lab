@@ -31,7 +31,7 @@ The organization's requirements will change while you work. When a trainer says 
    ```bash
    npm run skill-eval:hidden
    ```
-   If your skills pass your graders but fail these, your grader asked for less than the requirement, and the agent made the skill pass a weak test. **Fix it test first, like the rest:** tighten your own grader until it fails on the same specs, then change the skill until both pass. Don't ask the agent to make the trainers' graders pass: back home there are no trainers' graders, only yours. If time allows, take one line out of the skills and rerun the eval: if nothing fails, the line isn't earning its place. Every line in a skill is read on every run.
+   If your skills pass your graders but fail these, your grader asked for less than the requirement, and the agent made the skill pass a weak test. **Fix it test first, like the rest:** tighten your own grader until it fails on the same specs, then change the skill until both pass. Don't ask the agent to make the trainers' graders pass: outside the lab there are no trainers' graders, only yours. If time allows, take one line out of the skills and rerun the eval: if nothing fails, the line isn't earning its place. Every line in a skill is read on every run.
 
 While you iterate, `npm run skill-eval ENG-118` runs one ticket instead of three.
 
