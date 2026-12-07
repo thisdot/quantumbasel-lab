@@ -3,7 +3,7 @@
 #
 #   bash trainer/run-acceptance.sh [--ticket ENG-118] <path-or-git-url> [branch]
 #   bash trainer/run-acceptance.sh [--ticket ENG-118] --reference   # main + trainer/reference-solution.patch
-#   bash trainer/run-acceptance.sh --ticket ENG-118 --here          # this working copy (what npm run score uses)
+#   bash trainer/run-acceptance.sh --ticket ENG-118 --here          # this working copy (what npm run hidden-tests uses)
 #
 # --ticket runs only that ticket's suite (ENG-118, ENG-121 or ENG-131), so an
 # attendee who built one ticket doesn't see the other tickets' failures.

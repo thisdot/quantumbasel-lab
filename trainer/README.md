@@ -4,7 +4,7 @@
 
 ## How it stays hidden (and how far that goes)
 
-- `.claude/settings.json` denies Claude Code `Read` and `Edit` on `trainer/**`, as it does for `fakes/**`, and denies any shell command that names `trainer/` or runs `npm run score`, so an agent can't `cat` the suites or score itself mid-build. `CLAUDE.md` and the README ask everyone to stay out.
+- `.claude/settings.json` denies Claude Code `Read` and `Edit` on `trainer/**`, as it does for `fakes/**`, and denies any shell command that names `trainer/` or runs `npm run hidden-tests`, so an agent can't `cat` the suites or score itself mid-build. `CLAUDE.md` and the README ask everyone to stay out.
 - That stops an agent from casually reading it. It doesn't stop a person opening the folder, or a determined agent that finds an indirect route. We accepted that trade-off: one repo, no branches to manage. The history is one commit, so `git log` and `git show` hold nothing older.
 - The proof doesn't depend on it. `run-acceptance.sh` runs the suites from **our** copy of `trainer/` and `fakes/`, so a build that edited either gains nothing.
 
@@ -21,7 +21,7 @@
 
 ## Running the hidden suites
 
-Attendees score themselves: `npm run score ENG-118` (or ENG-121, ENG-131) in their own terminal runs `run-acceptance.sh --ticket <ticket> --here` on their working copy, committed or not, and prints one line per rule with no test code or assertion messages. It uses their installed `node_modules`, so it takes about 2 seconds.
+Attendees score themselves: `npm run hidden-tests ENG-118` (or ENG-121, ENG-131) in their own terminal runs `run-acceptance.sh --ticket <ticket> --here` on their working copy, committed or not, and prints one line per rule with no test code or assertion messages. It uses their installed `node_modules`, so it takes about 2 seconds.
 
 To run it yourself against someone's branch, from your own clone of this repo (not the attendee's):
 
@@ -45,7 +45,7 @@ No spec swap and no role-play. Each attendee:
 1. Reads the ticket and follows its links, then the rest of `ops/` and `docs/vendors/`. For ENG-118 most rules are written down, but not where the ticket points, and four are written nowhere; see [rules-and-evidence.md](rules-and-evidence.md).
 2. Writes `intent/<ticket>/intent.md`, then `intent/<ticket>/spec.md`, with the starter skills.
 3. Commits the spec and builds it in a fresh session (`/clear` or a new terminal) on a new branch, with only "Implement intent/<ticket>/spec.md", unattended. Then commits the build.
-4. Scores it with `npm run score <ticket>` in their own terminal and maps each failure to a spec hole: missing, vague, there and ignored, or never written down.
+4. Scores it with `npm run hidden-tests <ticket>` in their own terminal and maps each failure to a spec hole: missing, vague, there and ignored, or never written down.
 
 Debrief from the "common spec holes" list in rules-and-evidence.md.
 
