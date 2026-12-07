@@ -30,8 +30,8 @@ Nobody will answer questions. Most of what the build has to get right is written
    ! npm run score eng-118
    ```
    Think of them as feedback you'd get after shipping: a bug report from production, or a reviewer's comments on the PR. You get one line per rule, passed or failed, and no test code. It takes a few seconds. Claude isn't allowed to run it or read the tests: the build has to stand on the spec alone.
-5. **Find the hole.** For each failure, find the rule behind it in the repo, then look at your spec: was the rule missing, vague, or there and ignored by the build? Some rules aren't written down anywhere you could read. Those are the ones to talk about most. Then pick one miss and decide where it should live so the next run gets it without anyone writing it into a spec: in code, a check (a test, lint or CI), a skill, or a doc.
-6. **Fix and score again.** Let Claude fix the failures (it sees the score output if you ran it with `!`), commit, and score again until it passes. Keep a note of where each fix's missing context should have lived.
+5. **Find the hole.** For each failure, find the rule behind it in the repo, then look at your spec: was the rule missing, vague, or there and ignored by the build? Some rules aren't written down anywhere you could read. Those are the ones to talk about most.
+6. **Fix and score again.** Let Claude fix the failures (it sees the score output if you ran it with `!`), commit, and score again until it passes.
 
 ## While you wait
 
