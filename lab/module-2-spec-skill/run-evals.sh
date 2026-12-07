@@ -4,8 +4,9 @@
 #   npm run skill-eval:hidden            the trainers' hidden tests for the new requirements
 #   npm run skill-eval ENG-118           one ticket (any case: eng-118 works too)
 #   npm run skill-eval triggers          the trigger cases from the lecture
+#   npm run skill-eval 3                 every case 3 times, to tell a real failure from judge noise
 # Also: --baseline runs every case with no skills too; other claude plugin eval options
-# pass through after --, e.g. npm run skill-eval:hidden -- --runs 3.
+# pass through after --. A run count works with the hidden tests too: npm run skill-eval:hidden 3.
 # Exits 1 when any case doesn't pass; that's expected before you've added a requirement.
 #
 # The repo is the plugin under test: .claude-plugin/plugin.json points at .claude/skills/,
@@ -27,6 +28,7 @@ while [ $# -gt 0 ]; do
     --eval-dir=*) eval_dir="${1#--eval-dir=}" ;;
     --runs|--runs=*) runs=(); pass+=("$1") ;;
     triggers) eval_dir=evals-triggers ;;
+    [1-9]|[1-9][0-9]) runs=(--runs "$1") ;;
     [Ee][Nn][Gg]-[0-9]*) pass+=(--case "$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')") ;;
     *) pass+=("$1") ;;
   esac
