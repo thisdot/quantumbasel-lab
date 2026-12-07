@@ -33,7 +33,7 @@ You have 50 minutes, then 25 minutes of discussion.
    ```
    (or your ticket's ID). Think of them as your stand-in for PR review and bugs from production. You get one line per rule, passed or failed, and no test code. It takes a few seconds. Claude isn't allowed to run it or read the tests: the build has to stand on the spec alone.
 7. **Find the holes.** For each failure, find the rule behind it in the repo, then look at your spec: was the rule missing, vague, or there and ignored by the build? Some rules aren't written down anywhere you could read. Those are the ones to talk about most.
-8. **Fix and run the hidden tests again** until it passes. Let Claude fix the failures (it sees the hidden-test output if you ran it with `!`), commit, and score again.
+8. **Fix and run the hidden tests again** until it passes. Let Claude fix the failures (it sees the hidden-test output if you ran it with `!`), commit, and run the hidden tests again.
 
 ## While you wait
 

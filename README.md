@@ -47,6 +47,8 @@ There's no CI server. `npm install` sets up git hooks that run `npm run ci` (fak
 
 Every command is `npm run <name>`, and tickets can be written as `ENG-118` or `eng-118`.
 
+**Three commands are yours, not your agent's:** `unlock`, `hidden-tests` and `skill-eval:hidden`. Claude Code is blocked from running them, so when a step needs one, run it yourself: in Claude with `!` in front, or in your own terminal. Run `skill-eval:hidden` in your own terminal only, because what you run with `!` lands in your agent's context.
+
 | Command | What it does | Module |
 | --- | --- | --- |
 | `npm run preflight` | Checks your machine is ready (`npm run preflight skip-eval` for a quick rerun) | Setup |
