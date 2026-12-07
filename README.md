@@ -47,7 +47,7 @@ There's no CI server. `npm install` sets up git hooks that run `npm run ci` (fak
 
 Every command is `npm run <name>`, and tickets can be written as `ENG-118` or `eng-118`.
 
-**Three commands are yours, not your agent's:** `unlock`, `hidden-tests` and `skill-eval:hidden`. Claude Code is blocked from running them, so when a step needs one, run it yourself: in Claude with `!` in front, or in your own terminal. Run `skill-eval:hidden` in your own terminal only, because what you run with `!` lands in your agent's context.
+**Three commands are yours, not your agent's:** `unlock`, `hidden-tests` and `skill-eval:hidden`. Claude Code is blocked from running them, so when a step needs one, run it yourself: in Claude with `!` in front, or in your own terminal.
 
 | Command | What it does | Module |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ Every command is `npm run <name>`, and tickets can be written as `ENG-118` or `e
 | `npm run hidden-tests <ticket>` | Checks your build against the trainers' hidden tests. Run it yourself (`!` or your own terminal); your agent can't | 1 |
 | `npm run unlock module-2-1` | Hands out module 2's new requirements when the trainer says so (`module-2-2` for the next round). Run it yourself; your agent can't | 2 |
 | `npm run skill-eval [ticket]` | Runs the spec skill's eval, on every ticket or just one | 2 |
-| `npm run skill-eval:hidden` | The trainers' hidden tests for the skill. Run it in your own terminal, not with `!` | 2 |
+| `npm run skill-eval:hidden` | The trainers' hidden tests for the skill. Run it yourself (`!` or your own terminal); your agent can't | 2 |
 
 ## Exercises
 
