@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs the module 2 eval against the team skills in .claude/skills/.
-#   npm run skill-eval                   the team's eval in evals/, with any graders you've added
+# Runs the module 2 eval against the lab's skills in .claude/skills/.
+#   npm run skill-eval                   the lab's eval in evals/, with any graders you've added
 #   npm run skill-eval:hidden            the trainers' hidden tests for the new requirements
 #   npm run skill-eval ENG-118           one ticket (any case: eng-118 works too)
 #   npm run skill-eval triggers          the trigger cases from the lecture
