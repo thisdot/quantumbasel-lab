@@ -15,6 +15,7 @@ cd "$(dirname "$0")/../.."
 here=lab/module-2-spec-skill
 ablation=(--ablation none)
 eval_dir=evals
+runs=(--runs 1)
 pass=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -22,6 +23,7 @@ while [ $# -gt 0 ]; do
     --hidden-tests) eval_dir=evals-round-3 ;;
     --eval-dir) eval_dir="$2"; shift ;;
     --eval-dir=*) eval_dir="${1#--eval-dir=}" ;;
+    --runs|--runs=*) runs=(); pass+=("$1") ;;
     *) pass+=("$1") ;;
   esac
   shift
@@ -48,7 +50,7 @@ fi
 results="$here/results"
 case "$eval_dir" in evals-round-*) results="$src/results" ;; esac
 mkdir -p "$results"
-cmd=(claude plugin eval . --eval-dir "$dir" --scaffold --trust-plugin --no-publish --runs 1 -j 6
+cmd=(claude plugin eval . --eval-dir "$dir" --scaffold --trust-plugin --no-publish ${runs[@]+"${runs[@]}"} -j 6
   ${ablation[@]+"${ablation[@]}"} --allow-tools Write
   --report "$results/report-$(date +%Y%m%d-%H%M%S).html" ${pass[@]+"${pass[@]}"})
 echo "\$ ${cmd[*]}"
