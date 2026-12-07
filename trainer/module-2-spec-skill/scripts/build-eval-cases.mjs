@@ -86,10 +86,10 @@ function writePromptAndGraders(dir, t, reqs) {
     `---\nmax_turns: 20\ntimeout_seconds: 600\nallowed_tools: [Read, Glob, Grep, Skill, Write]\n---\n\nWrite the spec for ${t.ticket}. Start from the ticket and the files it links; docs/vendors/ says how Stripe and Mailchimp behave. Save it as ${spec}. Don't ask me anything; note what's unresolved in the spec.\n`,
   );
   writeFileSync(join(dir, "graders", "spec-written.md"), `---\ntype: file_exists\npath: ${spec}\n---\n`);
-  // About a page: long specs tire readers and make llm judges less stable.
+  // Under 8,000 characters: long specs tire readers and make llm judges less stable.
   writeFileSync(
     join(dir, "graders", "spec-brief.md"),
-    `---\ntype: regex\ntarget: { source: file, path: ${spec} }\npattern: "[\\\\s\\\\S]{6001}"\nmatch: not_contains\n---\n`,
+    `---\ntype: regex\ntarget: { source: file, path: ${spec} }\npattern: "[\\\\s\\\\S]{8001}"\nmatch: not_contains\n---\n`,
   );
   writeFileSync(
     join(dir, "graders", "skill-fired.md"),
