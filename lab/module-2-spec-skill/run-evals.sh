@@ -43,9 +43,13 @@ if [ -f "$src/tickets.txt" ]; then
   rm -rf "$dir" "$here/built-cases/files/$(basename "$src")"
   node "$here/build-cases.mjs" "$src" "$dir" "$here/built-cases/files/$(basename "$src")"
 fi
-mkdir -p "$here/results"
+# Hidden-test reports quote the trainers' graders, so they stay with the trainers'
+# material, out of your agent's reach. Open the report in a browser yourself.
+results="$here/results"
+case "$eval_dir" in evals-round-*) results="$src/results" ;; esac
+mkdir -p "$results"
 cmd=(claude plugin eval . --eval-dir "$dir" --scaffold --trust-plugin --no-publish --runs 1 -j 6
   ${ablation[@]+"${ablation[@]}"} --allow-tools Write
-  --report "$here/results/report-$(date +%Y%m%d-%H%M%S).html" ${pass[@]+"${pass[@]}"})
+  --report "$results/report-$(date +%Y%m%d-%H%M%S).html" ${pass[@]+"${pass[@]}"})
 echo "\$ ${cmd[*]}"
 "${cmd[@]}"

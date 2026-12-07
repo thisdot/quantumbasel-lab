@@ -17,7 +17,10 @@
       "Bash(*trainer*)",
       "Bash(*fakes/*)",
       "Bash(*demo/*)",
-      "Bash(*maintainer*)"
+      "Bash(*maintainer*)",
+      "Bash(*skill-eval:hidden*)",
+      "Bash(*hidden-tests*)",
+      "Bash(*evals-round*)"
     ]
   }
 }

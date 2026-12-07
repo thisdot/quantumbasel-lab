@@ -29,6 +29,7 @@ The organization's requirements will change while you work. A trainer will bring
    ```bash
    npm run skill-eval:hidden
    ```
+   Run this one in a terminal of your own, not with `!` inside Claude Code: its output and report describe the trainers' graders, and anything you run with `!` lands in your agent's context. Your agent isn't allowed to run it.
    If your skills pass your graders but fail these, your grader asked for less than the requirement, and the agent made the skill pass a weak test. If time allows, take one line out of the skills and rerun the eval: if nothing fails, the line isn't earning its place. Every line in a skill is read on every run.
 
 While you iterate, `npm run skill-eval -- --case ENG-118` runs one ticket instead of three.
