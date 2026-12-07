@@ -10,7 +10,7 @@ The three cards are module 1's gaps: rules the hidden suites checked that were w
 
 ## Card 1: Swiss and EU consent
 
-> "Legal forwarded a letter from a buyer's lawyer in Zurich. The buyer ticked the newsletter box at checkout and now says we can't prove they agreed. Legal's answer: under Swiss and EU rules a ticked box alone isn't proof; for buyers in Switzerland and the EU we need them to confirm by email before any marketing. Checkout doesn't give us an address, only the currency they paid in."
+> "A buyer in Zurich asked support why they're getting our newsletter, since they don't remember signing up. They had ticked the box at checkout. Legal says that under Swiss and EU rules a ticked box alone isn't enough proof. For buyers in Switzerland and the EU, they need to confirm by email before we send any marketing. Checkout doesn't give us an address, only the currency they paid in."
 
 Covered when: the spec says who counts as Swiss or EU and how the change tells (for example the currency, CHF or EUR), and that they confirm by email; or it says why the change adds no one to marketing.
 
