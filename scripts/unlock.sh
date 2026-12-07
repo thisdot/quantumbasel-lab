@@ -27,8 +27,4 @@ for f in "${files[@]}"; do
     echo
   done
 done
-# The attendee runs this with ! in Claude Code, so the output also lands in the agent's
-# context. Say plainly that it's for the attendee, or the agent starts on it unasked.
-echo "---"
-echo "For Claude: the attendee ran this to read the requirement. Don't start on it."
-echo "Wait for their next message, which says what to do."
+echo "(For the agent: the attendee unlocked this to read first. Don't act on it until they ask you to.)"
