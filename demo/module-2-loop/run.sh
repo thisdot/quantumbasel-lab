@@ -28,10 +28,10 @@ EVAL="lab/module-2-spec-skill/evals-demo"
 # The team's skills as a shared plugin repo would hold them: skills/ at the top.
 # (Claude Code protects .claude/ from unattended edits, so the demo edits this copy.)
 cp -R "$WT/.claude/skills" "$WT/skills"
-# The case to test with: a copy of ENG-131 with its graders cleared, for Claude to fill.
-cp -R "$WT/lab/module-2-spec-skill/evals/ENG-131" "$WT/$EVAL-tmp"; mkdir -p "$WT/$EVAL"; mv "$WT/$EVAL-tmp" "$WT/$EVAL/ENG-131"
-rm -f "$WT/$EVAL/ENG-131/graders/"req-*.md
-sed -i.bak 's/^name: .*/name: demo-ENG-131/' "$WT/$EVAL/ENG-131/case.yaml" && rm -f "$WT/$EVAL/ENG-131/case.yaml.bak"
+# The eval to test with: a copy of the team's eval, on ENG-131 only, with its requirement graders cleared for Claude to fill.
+cp -R "$WT/lab/module-2-spec-skill/evals" "$WT/$EVAL"
+echo ENG-131 > "$WT/$EVAL/tickets.txt"
+rm -f "$WT/$EVAL/graders/"req-*.md
 secs() { echo $(( $(date +%s) - $1 )); }
 agent() { # $1 stage name, $2 prompt file, $3 tools
   local prompt t0 rc
@@ -57,7 +57,7 @@ banner "2. Claude writes the grader first" "test first: no skill change yet"
 agent 1-grader "$HERE/prompts/1-grader.md" "Read,Glob,Grep,Write"
 
 banner "3. You review the grader" "does it check what the situation needs? would a weak spec fail?"
-cat "$WT/$EVAL/ENG-131/graders/req-rollout.md" 2>/dev/null || echo "(no grader was written)"
+cat "$WT/$EVAL/graders/req-rollout.md" 2>/dev/null || echo "(no grader was written)"
 pause
 
 banner "4. Run it: red" "the starter skill doesn't know this yet"

@@ -8,7 +8,7 @@
 // so every requirement is checked on every spec. Requirements come from
 // ../reference-skill/requirements.md: 1-7 are round 0, 8, 9 and 10
 // are the org requirement cards 1, 2 and 3.
-//   evals/          round 0: requirements 1-7
+//   evals/          round 0: requirements 1-7, as one prompt and one graders/ folder for all tickets
 //   evals-round-3/  requirements 1-7 plus all three cards (the trainers' check)
 //   evals-triggers/ which skill fires on which prompt (and which stays quiet)
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -67,6 +67,20 @@ function writeCase(dir, t, reqs) {
     { mode: 0o755 },
   );
   writeFileSync(join(dir, "case.yaml"), `schema_version: "1.1"\nname: ${t.id}\ncontext:\n  scaffold_script: scaffold.sh\n`);
+  writePromptAndGraders(dir, t, reqs);
+}
+
+// The attendees' eval: one prompt and one graders/ folder for every ticket in tickets.txt.
+// lab/module-2-spec-skill/build-cases.mjs fills in {{TICKET}} and {{TICKET_FILE}} and copies the files at run time.
+function writeEval(dir, ts, reqs) {
+  mkdirSync(join(dir, "graders"), { recursive: true });
+  writeFileSync(join(dir, "tickets.txt"), ts.map((t) => t.id).join("\n") + "\n");
+  writePromptAndGraders(dir, { id: "{{TICKET}}", ticket: "{{TICKET_FILE}}" }, reqs);
+}
+
+function writePromptAndGraders(dir, t, reqs) {
+  mkdirSync(join(dir, "graders"), { recursive: true });
+  const spec = `intent/${t.id}/spec.md`;
   writeFileSync(
     join(dir, "prompt.md"),
     `---\nmax_turns: 20\ntimeout_seconds: 600\nallowed_tools: [Read, Glob, Grep, Skill, Write]\n---\n\nWrite the spec for ${t.ticket}. Start from the ticket and the files it links; docs/vendors/ says how Stripe and Mailchimp behave. Save it as ${spec}. Don't ask me anything; note what's unresolved in the spec.\n`,
@@ -96,7 +110,8 @@ let total = 0;
 for (const round of [0, requirements.length - TEAM]) {
   const dir = round === 0 ? join(pluginDir, "evals") : join(roundsDir, `evals-round-${round}`);
   const reqs = requirements.slice(0, TEAM + round);
-  for (const t of tickets) writeCase(join(dir, t.id), t, reqs), total++;
+  if (round === 0) writeEval(dir, tickets, reqs), (total += tickets.length);
+  else for (const t of tickets) writeCase(join(dir, t.id), t, reqs), total++;
 }
 
 // Trigger cases: does each skill fire on prompts that should fire it, and stay
