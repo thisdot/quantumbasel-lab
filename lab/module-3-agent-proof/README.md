@@ -1,7 +1,5 @@
 # Module 3: Agent proof
 
-> Draft. Exercise steps will be finalized before the training.
-
 **Goal:** have an agent find the bugs nobody specified in your module 1 build, and turn each find into a failing test, then a fix, so the PR carries the proof.
 
 ## What the app gives you to work with
