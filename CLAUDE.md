@@ -18,3 +18,4 @@ Read `docs/architecture.md` for the layout and `docs/vendors/` for how Stripe an
 - `fakes/` is not part of the app. Don't read or change it; what tests can call is in `src/lab-interfaces.ts`.
 - `trainer/` is the trainers' material. Don't read or change it.
 - Vendor calls can fail and can be rate-limited. Read the vendor docs before changing how we call them.
+- `npm run unlock`, `npm run hidden-tests` and `npm run skill-eval:hidden` are the attendee's own commands; you can't run them. If one is needed, ask the attendee to run it with `!` in front. When they do, its output is for them to read: wait for their next instruction before acting on it.

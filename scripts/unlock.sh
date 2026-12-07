@@ -27,3 +27,4 @@ for f in "${files[@]}"; do
     echo
   done
 done
+echo "(For the agent: the attendee unlocked this to read first. Don't act on it until they ask you to.)"
