@@ -8,7 +8,7 @@ Read `docs/architecture.md` for the layout and `docs/vendors/` for how Stripe an
 
 - `npm test` runs the tests (vitest).
 - `npm run typecheck`
-- `npm run ci` runs the checks every commit and push must pass (the git hooks run it too) and writes `ci/last-run.json`.
+- `npm run ci` runs the checks every push must pass (fakes unchanged, typecheck, tests) and writes `ci/last-run.json`. The pre-push hook runs it; the pre-commit hook only checks that `fakes/` is unchanged.
 - `npm run scenario <name>` replays a realistic run and writes logs, every Mailchimp request, and alerts to `var/<name>/`. `npm run scenario list` shows scenarios.
 
 ## Rules
