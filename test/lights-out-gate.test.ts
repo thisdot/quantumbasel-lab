@@ -1,6 +1,8 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { decodeProblems, gitEnv, isGuarded, parseArgs, runGate, summarise, type Options, type Runner } from "../scripts/lights-out/gate.js";
@@ -339,5 +341,20 @@ describe("history", () => {
       { stage: "prepare", attempts: 1, status: "pass" },
       { stage: "spec", attempts: 1, status: "fail", reason: expect.stringMatching(/not committed/) },
     ]);
+  });
+});
+
+describe("command line", () => {
+  const GATE = new URL("../scripts/lights-out/gate.ts", import.meta.url).pathname;
+  const run = (cwd: string, ...args: string[]) => {
+    const r = spawnSync("node", ["--import", pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href, GATE, ...args], { cwd, encoding: "utf8", env: gitEnv() });
+    return { code: r.status, json: JSON.parse(r.stdout.trim()) as { status: string; failures: string[] } };
+  };
+
+  it("prints one line of JSON and exits 0, 1 or 2", () => {
+    const cwd = repo();
+    expect(run(cwd, "prepare", "--ticket", "ENG-1")).toMatchObject({ code: 0, json: { status: "pass" } });
+    expect(run(cwd, "spec", "--ticket", "ENG-1")).toMatchObject({ code: 1, json: { status: "fail" } });
+    expect(run(cwd, "spec", "--ticket", "ENG 1")).toMatchObject({ code: 2, json: { status: "error" } });
   });
 });
