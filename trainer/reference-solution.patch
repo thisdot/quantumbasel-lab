@@ -1,0 +1,709 @@
+diff --git a/src/app.ts b/src/app.ts
+index ae1a9cf..399bfa9 100644
+--- a/src/app.ts
++++ b/src/app.ts
+@@ -5,8 +5,12 @@ import { JobQueue } from "./jobs.js";
+ import { createAlertSink, type AlertSink } from "./observability/alerts.js";
+ import { createLogger, type Logger } from "./observability/logger.js";
+ import { Metrics } from "./observability/metrics.js";
++import { SyncHealth } from "./observability/health.js";
++import { redactEmails } from "./observability/redact.js";
+ import { EventQueue } from "./queue/event-queue.js";
+-import { processBatch } from "./queue/worker.js";
++import { processBatch, processEvent } from "./queue/worker.js";
++import { FailureStore, type FailedRecord } from "./sync/failures.js";
++import { Suppressions } from "./sync/suppression.js";
+ import type { StripeApi, WebhookRequest, WebhookResponse } from "./stripe/types.js";
+ import { handleStripeWebhook } from "./webhooks/stripe-webhook.js";
+ import { addTagsAction } from "./workflows/add-tags-action.js";
+@@ -33,6 +37,10 @@ export interface App {
+   };
+   /** Run scheduled jobs that are due. Production calls this every minute. */
+   runDueJobs(): Promise<number>;
++  /** Customers that failed to sync, with why. */
++  failedRecords(account?: string): FailedRecord[];
++  /** Retry every failed record now, against Stripe's current state. */
++  retryFailedRecords(): Promise<{ retried: number; stillFailing: number }>;
+   queue: EventQueue;
+   jobs: JobQueue;
+   logger: Logger;
+@@ -50,12 +58,50 @@ export function createApp(deps: AppDeps): App {
+   const alerts = deps.alerts ?? createAlertSink(deps.clock);
+   const queue = new EventQueue();
+   const jobs = new JobQueue(deps.clock, logger);
+-  const syncDeps = { mailchimp: deps.mailchimp, logger, metrics };
++  const syncDeps = { mailchimp: deps.mailchimp, logger, metrics, suppressions: new Suppressions() };
++  const failures = new FailureStore();
++  const health = new SyncHealth(deps.clock, alerts);
++  const workerDeps = {
++    ...syncDeps,
++    clock: deps.clock,
++    stripe: deps.stripe,
++    queue,
++    connections: deps.connections,
++    failures,
++    health,
++    processedEventIds: new Set<string>(),
++  };
+ 
+   jobs.every("process-queue", MINUTE, async () => {
+-    await processBatch({ ...syncDeps, queue, connections: deps.connections });
++    await processBatch(workerDeps);
+   });
+ 
++  async function retryFailedRecords() {
++    let stillFailing = 0;
++    const records = failures.list();
++    for (const record of records) {
++      try {
++        for (const event of failures.takeEvents(record.account, record.customerId)) {
++          // Customer events are retried with what Stripe has now, not the old payload.
++          if (event.type.startsWith("customer.") && !event.type.startsWith("customer.subscription")) {
++            const current = await deps.stripe.retrieveCustomer(record.account, record.customerId);
++            if (!current) continue;
++            await processEvent({ ...event, data: { object: current } }, workerDeps);
++          } else {
++            await processEvent(event, workerDeps);
++          }
++        }
++        health.attempt(true);
++        failures.resolve(record.account, record.customerId);
++      } catch (error) {
++        health.attempt(false);
++        stillFailing += 1;
++        logger.warn("sync.retry_failed", { customerId: record.customerId, error: redactEmails(String(error)) });
++      }
++    }
++    return { retried: records.length, stillFailing };
++  }
++
+   return {
+     handleStripeWebhook: (request) =>
+       handleStripeWebhook(request, {
+@@ -76,6 +122,8 @@ export function createApp(deps: AppDeps): App {
+         }),
+     },
+     runDueJobs: () => jobs.runDue(),
++    failedRecords: (account) => failures.list(account),
++    retryFailedRecords,
+     queue,
+     jobs,
+     logger,
+diff --git a/src/observability/health.ts b/src/observability/health.ts
+new file mode 100644
+index 0000000..3a0df8c
+--- /dev/null
++++ b/src/observability/health.ts
+@@ -0,0 +1,48 @@
++import { MINUTE, type Clock } from "../clock.js";
++import type { AlertSink } from "./alerts.js";
++
++export const WINDOW_MS = 15 * MINUTE;
++export const MIN_ATTEMPTS = 20;
++export const MAX_FAILURE_RATE = 0.05;
++
++/**
++ * Tracks sync attempts in a rolling 15-minute window and fires one alert per
++ * incident when more than 5% fail (with at least 20 attempts). The incident
++ * ends once the rate has stayed at or under 5% for a full window.
++ */
++export class SyncHealth {
++  private attempts: Array<{ at: number; ok: boolean }> = [];
++  private inIncident = false;
++  private healthySince?: number;
++
++  constructor(
++    private readonly clock: Clock,
++    private readonly alerts: AlertSink,
++  ) {}
++
++  attempt(ok: boolean): void {
++    const now = this.clock.now();
++    this.attempts.push({ at: now, ok });
++    this.attempts = this.attempts.filter((a) => now - a.at < WINDOW_MS);
++
++    const failures = this.attempts.filter((a) => !a.ok).length;
++    const rate = failures / this.attempts.length;
++    const unhealthy = this.attempts.length >= MIN_ATTEMPTS && rate > MAX_FAILURE_RATE;
++
++    if (unhealthy) {
++      this.healthySince = undefined;
++      if (!this.inIncident) {
++        this.inIncident = true;
++        this.alerts.fire({
++          type: "sync.failure_rate",
++          severity: "critical",
++          message: `${failures} of ${this.attempts.length} sync attempts failed in the last 15 minutes`,
++          details: { failures, attempts: this.attempts.length },
++        });
++      }
++    } else if (this.inIncident && rate <= MAX_FAILURE_RATE) {
++      this.healthySince ??= now;
++      if (now - this.healthySince >= WINDOW_MS) this.inIncident = false;
++    }
++  }
++}
+diff --git a/src/observability/redact.ts b/src/observability/redact.ts
+new file mode 100644
+index 0000000..bbb0238
+--- /dev/null
++++ b/src/observability/redact.ts
+@@ -0,0 +1,4 @@
++/** Logs leave the process (log vendor, support exports), so they carry ids, never email addresses. */
++export function redactEmails(text: string): string {
++  return text.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[email]");
++}
+diff --git a/src/queue/event-queue.ts b/src/queue/event-queue.ts
+index a348be5..a4c1d0d 100644
+--- a/src/queue/event-queue.ts
++++ b/src/queue/event-queue.ts
+@@ -5,23 +5,34 @@ export interface QueuedEvent {
+   attempts: number;
+   /** Epoch ms when the webhook was received. */
+   enqueuedAt: number;
++  /** Epoch ms before which the item must not be retried. */
++  notBefore: number;
++  lastError?: string;
+ }
+ 
+ /**
+  * The processing queue. Webhooks are acknowledged as soon as they are queued;
+- * the worker drains the queue in batches. In production this was Redis; the
+- * lab keeps it in memory with the same first-in, first-out behavior.
++ * the worker drains the queue in batches. First in, first out, except that
++ * items waiting out a retry delay are skipped until they're due.
+  */
+ export class EventQueue {
+   private items: QueuedEvent[] = [];
+ 
+   enqueue(event: StripeEvent, enqueuedAt: number): void {
+-    this.items.push({ event, attempts: 0, enqueuedAt });
++    this.items.push({ event, attempts: 0, enqueuedAt, notBefore: enqueuedAt });
+   }
+ 
+-  /** Remove and return up to `max` items from the front. */
+-  take(max: number): QueuedEvent[] {
+-    return this.items.splice(0, max);
++  /** Remove and return up to `max` due items, oldest first. */
++  take(max: number, now: number): QueuedEvent[] {
++    const taken: QueuedEvent[] = [];
++    this.items = this.items.filter((item) => {
++      if (taken.length < max && item.notBefore <= now) {
++        taken.push(item);
++        return false;
++      }
++      return true;
++    });
++    return taken;
+   }
+ 
+   /** Put an item back at the end of the queue. */
+@@ -29,6 +40,11 @@ export class EventQueue {
+     this.items.push(item);
+   }
+ 
++  /** Put items back at the front, in order (used when a batch is cut short). */
++  returnToFront(items: QueuedEvent[]): void {
++    this.items.unshift(...items);
++  }
++
+   size(): number {
+     return this.items.length;
+   }
+diff --git a/src/queue/worker.ts b/src/queue/worker.ts
+index 364dd12..20e3e18 100644
+--- a/src/queue/worker.ts
++++ b/src/queue/worker.ts
+@@ -1,63 +1,130 @@
++import type { Clock } from "../clock.js";
+ import type { Connections } from "../connections.js";
+ import { MailchimpError } from "../mailchimp/types.js";
+-import type { CheckoutSession, Invoice, StripeCustomer, StripeEvent } from "../stripe/types.js";
+-import { recordPayment, syncCheckout, syncCustomer, type SyncDeps } from "../sync/customer-sync.js";
+-import type { EventQueue } from "./event-queue.js";
++import type { SyncHealth } from "../observability/health.js";
++import { redactEmails } from "../observability/redact.js";
++import type { CheckoutSession, Invoice, StripeApi, StripeCustomer, StripeEvent, Subscription } from "../stripe/types.js";
++import { eraseCustomer, PermanentSyncError, recordPayment, syncCheckout, syncCustomer, type SyncDeps } from "../sync/customer-sync.js";
++import type { FailureStore } from "../sync/failures.js";
++import { syncSubscriptionTags } from "../sync/subscription-tags.js";
++import type { EventQueue, QueuedEvent } from "./event-queue.js";
+ 
+ export const BATCH_SIZE = 100;
+-export const MAX_ATTEMPTS = 3;
++export const MAX_ATTEMPTS = 6;
++const BASE_BACKOFF_MS = 30_000;
++const MAX_BACKOFF_MS = 10 * 60_000;
+ 
+ export interface WorkerDeps extends SyncDeps {
++  clock: Clock;
++  stripe: StripeApi;
+   queue: EventQueue;
+   connections: Connections;
++  failures: FailureStore;
++  health: SyncHealth;
++  processedEventIds: Set<string>;
+ }
+ 
+ /**
+- * Takes up to BATCH_SIZE events off the queue and processes them in order.
+- * Runs every minute from the job scheduler.
++ * Takes up to BATCH_SIZE due events off the queue. Transient failures (429,
++ * 5xx) are retried with backoff; after MAX_ATTEMPTS, or on a permanent
++ * failure, the customer becomes a failed record. A 429 ends the batch so we
++ * stop hammering Mailchimp (INC-2291).
+  */
+ export async function processBatch(deps: WorkerDeps): Promise<number> {
+-  const batch = deps.queue.take(BATCH_SIZE);
+-  for (const item of batch) {
++  const batch = deps.queue.take(BATCH_SIZE, deps.clock.now());
++  for (let i = 0; i < batch.length; i++) {
++    const item = batch[i]!;
++    if (deps.processedEventIds.has(item.event.id)) {
++      deps.metrics.increment("queue.event.duplicate");
++      continue;
++    }
+     try {
+-      await processEvent(item.event, deps);
++      const touchedMailchimp = await processEvent(item.event, deps);
++      deps.processedEventIds.add(item.event.id);
+       deps.metrics.increment("queue.event.processed");
++      if (touchedMailchimp) {
++        deps.health.attempt(true);
++        deps.failures.resolve(item.event.account, subjectOf(item.event).customerId);
++      }
+     } catch (error) {
+-      // INC-2291: requeueing rate-limited events kept the audience saturated
+-      // during the March import. Drop them; the customer's next event syncs them.
++      deps.health.attempt(false);
++      handleFailure(item, error, deps);
+       if (error instanceof MailchimpError && error.status === 429) {
+-        deps.logger.debug("queue.event.rate_limited", { eventId: item.event.id });
+-        continue;
+-      }
+-      item.attempts += 1;
+-      if (item.attempts < MAX_ATTEMPTS) {
+-        deps.queue.requeue(item);
+-      } else {
+-        deps.logger.warn("queue.event.dropped", { eventId: item.event.id, error: String(error) });
++        deps.queue.returnToFront(batch.slice(i + 1));
++        return i + 1;
+       }
+     }
+   }
+   return batch.length;
+ }
+ 
+-async function processEvent(event: StripeEvent, deps: WorkerDeps): Promise<void> {
++function handleFailure(item: QueuedEvent, error: unknown, deps: WorkerDeps): void {
++  item.attempts += 1;
++  item.lastError = error instanceof Error ? error.message : String(error);
++  const permanent =
++    error instanceof PermanentSyncError || (error instanceof MailchimpError && error.status < 500 && error.status !== 429);
++
++  if (!permanent && item.attempts < MAX_ATTEMPTS) {
++    const backoff = Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * 2 ** (item.attempts - 1));
++    item.notBefore = deps.clock.now() + backoff;
++    deps.queue.requeue(item);
++    deps.logger.warn("queue.event.retrying", { eventId: item.event.id, attempts: item.attempts, error: redactEmails(item.lastError) });
++    return;
++  }
++
++  const subject = subjectOf(item.event);
++  deps.failures.record(
++    { account: item.event.account, ...subject, reason: item.lastError, attempts: item.attempts, event: item.event },
++    new Date(deps.clock.now()).toISOString(),
++  );
++  deps.processedEventIds.add(item.event.id);
++  deps.metrics.increment("sync.failed");
++  deps.logger.error("sync.failed", { eventId: item.event.id, customerId: subject.customerId, reason: redactEmails(item.lastError) });
++}
++
++/** Which customer an event is about. */
++export function subjectOf(event: StripeEvent): { customerId: string; email: string | null } {
++  const object = event.data.object as Record<string, unknown>;
++  switch (event.type.split(".").slice(0, -1).join(".")) {
++    case "customer":
++      return { customerId: String(object.id), email: (object as unknown as StripeCustomer).email };
++    case "checkout.session": {
++      const session = object as unknown as CheckoutSession;
++      return { customerId: session.customer, email: session.customer_details.email };
++    }
++    case "invoice": {
++      const invoice = object as unknown as Invoice;
++      return { customerId: invoice.customer, email: invoice.customer_email };
++    }
++    case "customer.subscription":
++      return { customerId: (object as unknown as Subscription).customer, email: null };
++  }
++  return { customerId: String(object.customer ?? object.id ?? "unknown"), email: null };
++}
++
++/** Returns true if the event led to a Mailchimp sync attempt. */
++export async function processEvent(event: StripeEvent, deps: WorkerDeps): Promise<boolean> {
+   const connection = deps.connections.forAccount(event.account);
+-  if (!connection) return;
++  if (!connection) return false;
+ 
+   switch (event.type) {
+     case "customer.created":
+     case "customer.updated":
+-      await syncCustomer(event.data.object as StripeCustomer, connection, deps);
+-      return;
++      return syncCustomer(event.data.object as StripeCustomer, connection, deps);
+     case "checkout.session.completed":
+       await syncCheckout(event.data.object as CheckoutSession, connection, deps);
+-      return;
+-    case "invoice.paid":
+-      await recordPayment(event.data.object as Invoice, connection, deps);
+-      return;
++      return true;
+     case "customer.deleted":
+-      // Deleted Stripe customers stay in Mailchimp; merchants clean up there.
+-      return;
++      return eraseCustomer(event.data.object as StripeCustomer, connection, deps);
++    case "invoice.paid":
++      return recordPayment(event.data.object as Invoice, connection, deps);
++    case "customer.subscription.created":
++    case "customer.subscription.updated":
++    case "customer.subscription.deleted":
++    case "customer.subscription.paused":
++    case "customer.subscription.resumed":
++      return syncSubscriptionTags((event.data.object as Subscription).customer, connection, deps);
+   }
+   deps.metrics.increment("queue.event.ignored");
++  return false;
+ }
+diff --git a/src/sync/customer-sync.ts b/src/sync/customer-sync.ts
+index 0673160..8458e71 100644
+--- a/src/sync/customer-sync.ts
++++ b/src/sync/customer-sync.ts
+@@ -1,67 +1,116 @@
+ import type { Connection } from "../connections.js";
+-import type { MailchimpApi } from "../mailchimp/types.js";
++import type { MailchimpApi, MemberStatus } from "../mailchimp/types.js";
+ import type { Logger } from "../observability/logger.js";
+ import type { Metrics } from "../observability/metrics.js";
+ import type { CheckoutSession, Invoice, StripeCustomer } from "../stripe/types.js";
++import type { Suppressions } from "./suppression.js";
+ 
+ export interface SyncDeps {
+   mailchimp: MailchimpApi;
+   logger: Logger;
+   metrics: Metrics;
++  suppressions: Suppressions;
+ }
+ 
++/** Swiss and EU buyers always confirm by email (double opt-in). The lab's Checkout has no address, so the currency stands in for where they are. */
++const CONFIRM_BY_EMAIL = new Set(["chf", "eur"]);
++
++/** A failure that retrying the same request won't fix. */
++export class PermanentSyncError extends Error {}
++
+ function nameFields(name: string | null) {
+   const [first, ...rest] = (name ?? "").trim().split(/\s+/);
+   return { FNAME: first ?? "", LNAME: rest.join(" ") };
+ }
+ 
+-/** Adds or updates a Stripe customer as a member of the merchant's audience. */
+-export async function syncCustomer(customer: StripeCustomer, connection: Connection, deps: SyncDeps): Promise<void> {
+-  // Customers without a usable email can't be in an audience. Nothing to sync.
+-  if (!customer.email || !customer.email.includes("@")) return;
+-
++/**
++ * Adds or updates a Stripe customer in the merchant's audience. Only a ticked
++ * Checkout box is consent, so new members are transactional; an existing
++ * member's status is never changed here.
++ */
++export async function syncCustomer(customer: StripeCustomer, connection: Connection, deps: SyncDeps): Promise<boolean> {
++  if (!customer.email) {
++    deps.metrics.increment("sync.customer.no_email");
++    deps.logger.info("sync.customer.no_email", { account: connection.stripeAccount, customerId: customer.id });
++    return false;
++  }
++  if (deps.suppressions.has(connection.mailchimpListId, customer.email)) return false;
+   await deps.mailchimp.setMember(connection.mailchimpListId, {
+     email_address: customer.email,
+-    status_if_new: "subscribed",
++    status_if_new: "transactional",
+     merge_fields: { ...nameFields(customer.name), STRIPE_ID: customer.id },
+   });
+   deps.metrics.increment("sync.customer.upserted");
+   deps.logger.info("sync.customer.upserted", { account: connection.stripeAccount, customerId: customer.id });
++  return true;
+ }
+ 
+-/** A completed Checkout: make sure the buyer is in the audience. */
++/**
++ * A completed Checkout. A ticked box subscribes the buyer: directly when they
++ * are new or transactional, through double opt-in when they had unsubscribed.
++ * An unticked or missing box never changes an existing member's status.
++ */
+ export async function syncCheckout(session: CheckoutSession, connection: Connection, deps: SyncDeps): Promise<void> {
+   const email = session.customer_details.email;
+-  if (!email || !email.includes("@")) return;
++  const ticked = session.consent?.promotions === "opt_in";
++  const listId = connection.mailchimpListId;
++  if (deps.suppressions.has(listId, email)) return;
++  const confirm = CONFIRM_BY_EMAIL.has(session.currency.toLowerCase());
++  const merge_fields: Record<string, string> = { ...nameFields(session.customer_details.name), STRIPE_ID: session.customer };
++  // Proof of consent (ops/policies/marketing-consent.md): which Checkout, and when.
++  if (ticked) {
++    merge_fields.CONSENT_SRC = session.id;
++    merge_fields.CONSENT_AT = new Date(session.created * 1000).toISOString();
++  }
+ 
+-  await deps.mailchimp.setMember(connection.mailchimpListId, {
++  const member = await deps.mailchimp.getMember(listId, email);
++  let status: MemberStatus | undefined;
++  if (member && ticked) {
++    if (member.status === "transactional") status = confirm ? "pending" : "subscribed";
++    if (member.status === "unsubscribed") status = "pending";
++  }
++  await deps.mailchimp.setMember(listId, {
+     email_address: email,
+-    status_if_new: "subscribed",
+-    merge_fields: { ...nameFields(session.customer_details.name), STRIPE_ID: session.customer },
++    status_if_new: ticked ? (confirm ? "pending" : "subscribed") : "transactional",
++    ...(status ? { status } : {}),
++    merge_fields,
+   });
+   deps.metrics.increment("sync.checkout.upserted");
+   deps.logger.info("sync.checkout.upserted", {
+     account: connection.stripeAccount,
+     customerId: session.customer,
+     sessionId: session.id,
++    ticked,
++    statusChange: status ?? null,
+   });
+ }
+ 
+ /** A paid invoice: record when the customer last paid. */
+-export async function recordPayment(invoice: Invoice, connection: Connection, deps: SyncDeps): Promise<void> {
+-  if (!invoice.customer_email || !invoice.status_transitions.paid_at) return;
+-
++export async function recordPayment(invoice: Invoice, connection: Connection, deps: SyncDeps): Promise<boolean> {
++  if (!invoice.customer_email || !invoice.status_transitions.paid_at) return false;
++  if (deps.suppressions.has(connection.mailchimpListId, invoice.customer_email)) return false;
+   await deps.mailchimp.setMember(connection.mailchimpListId, {
+     email_address: invoice.customer_email,
+-    status_if_new: "subscribed",
++    status_if_new: "transactional",
+     merge_fields: {
+       LAST_PAID_AT: new Date(invoice.status_transitions.paid_at * 1000).toISOString().slice(0, 10),
+     },
+   });
+   deps.metrics.increment("sync.payment.recorded");
+-  deps.logger.info("sync.payment.recorded", {
+-    account: connection.stripeAccount,
+-    customerId: invoice.customer,
+-    invoiceId: invoice.id,
+-  });
++  return true;
++}
++
++/**
++ * A deleted Stripe customer is an erasure: archive the member and remember a
++ * hash of the email so no later or repeated event adds them back.
++ */
++export async function eraseCustomer(customer: StripeCustomer, connection: Connection, deps: SyncDeps): Promise<boolean> {
++  if (!customer.email) return false;
++  const listId = connection.mailchimpListId;
++  deps.suppressions.add(listId, customer.email);
++  const member = await deps.mailchimp.getMember(listId, customer.email);
++  if (member) await deps.mailchimp.archiveMember(listId, customer.email);
++  deps.metrics.increment("sync.customer.erased");
++  deps.logger.info("sync.customer.erased", { account: connection.stripeAccount, customerId: customer.id });
++  return true;
+ }
+diff --git a/src/sync/failures.ts b/src/sync/failures.ts
+new file mode 100644
+index 0000000..5084960
+--- /dev/null
++++ b/src/sync/failures.ts
+@@ -0,0 +1,53 @@
++import type { StripeEvent } from "../stripe/types.js";
++
++export interface FailedRecord {
++  account: string;
++  customerId: string;
++  email: string | null;
++  /** The Stripe event types that failed for this customer. */
++  eventTypes: string[];
++  reason: string;
++  attempts: number;
++  firstFailedAt: string;
++  lastFailedAt: string;
++}
++
++/** Customers that could not be synced, with why. Cleared when a sync for them succeeds. */
++export class FailureStore {
++  private records = new Map<string, FailedRecord & { events: StripeEvent[] }>();
++
++  record(
++    input: { account: string; customerId: string; email: string | null; reason: string; attempts: number; event: StripeEvent },
++    at: string,
++  ): void {
++    const key = `${input.account}/${input.customerId}`;
++    const existing = this.records.get(key);
++    const events = [...(existing?.events ?? []).filter((e) => e.id !== input.event.id), input.event];
++    this.records.set(key, {
++      account: input.account,
++      customerId: input.customerId,
++      email: input.email ?? existing?.email ?? null,
++      eventTypes: [...new Set(events.map((e) => e.type))],
++      reason: input.reason,
++      attempts: (existing?.attempts ?? 0) + input.attempts,
++      firstFailedAt: existing?.firstFailedAt ?? at,
++      lastFailedAt: at,
++      events,
++    });
++  }
++
++  resolve(account: string, customerId: string): void {
++    this.records.delete(`${account}/${customerId}`);
++  }
++
++  /** Remove and return the failed events for a customer, oldest first. */
++  takeEvents(account: string, customerId: string): StripeEvent[] {
++    return [...(this.records.get(`${account}/${customerId}`)?.events ?? [])].sort((a, b) => a.created - b.created);
++  }
++
++  list(account?: string): FailedRecord[] {
++    return [...this.records.values()]
++      .filter((r) => !account || r.account === account)
++      .map(({ events: _events, ...record }) => record);
++  }
++}
+diff --git a/src/sync/subscription-tags.ts b/src/sync/subscription-tags.ts
+new file mode 100644
+index 0000000..93d8397
+--- /dev/null
++++ b/src/sync/subscription-tags.ts
+@@ -0,0 +1,54 @@
++import type { Connection } from "../connections.js";
++import type { StripeApi, SubscriptionStatus } from "../stripe/types.js";
++import type { SyncDeps } from "./customer-sync.js";
++
++/** Mailchimp tags, best first. */
++export const STATUS_TAGS = ["active", "trialing", "past-due", "paused", "canceled"] as const;
++type StatusTag = (typeof STATUS_TAGS)[number];
++
++const TAG_FOR: Partial<Record<SubscriptionStatus, StatusTag>> = {
++  active: "active",
++  trialing: "trialing",
++  past_due: "past-due",
++  unpaid: "past-due",
++  paused: "paused",
++  canceled: "canceled",
++};
++
++/**
++ * Sets the customer's one subscription status tag from Stripe's current state
++ * (events can arrive out of order, so the event payload isn't trusted). With
++ * several subscriptions the best status wins. Only touches status tags.
++ */
++export async function syncSubscriptionTags(
++  customerId: string,
++  connection: Connection,
++  deps: SyncDeps & { stripe: StripeApi },
++): Promise<boolean> {
++  const account = connection.stripeAccount;
++  // A health merchant's subscriptions (refills, treatments) are health data:
++  // never put them in Mailchimp as tags.
++  if (connection.industry === "health") return false;
++  const customer = await deps.stripe.retrieveCustomer(account, customerId);
++  if (!customer?.email) return false;
++
++  const subscriptions = await deps.stripe.listSubscriptions(account, customerId);
++  const tags = subscriptions.map((s) => TAG_FOR[s.status]).filter((t): t is StatusTag => t !== undefined);
++  const best = STATUS_TAGS.find((t) => tags.includes(t));
++  if (!best) return false;
++
++  // Make sure the member exists, without giving them marketing consent.
++  await deps.mailchimp.setMember(connection.mailchimpListId, {
++    email_address: customer.email,
++    status_if_new: "transactional",
++    merge_fields: { STRIPE_ID: customer.id },
++  });
++  await deps.mailchimp.updateMemberTags(
++    connection.mailchimpListId,
++    customer.email,
++    STATUS_TAGS.map((name) => ({ name, status: name === best ? "active" : "inactive" })),
++  );
++  deps.metrics.increment("sync.subscription.tagged");
++  deps.logger.info("sync.subscription.tagged", { account, customerId, tag: best });
++  return true;
++}
+diff --git a/src/sync/suppression.ts b/src/sync/suppression.ts
+new file mode 100644
+index 0000000..e305614
+--- /dev/null
++++ b/src/sync/suppression.ts
+@@ -0,0 +1,22 @@
++import { createHash } from "node:crypto";
++
++/**
++ * People erased at the merchant's request (Stripe customer deleted). Their
++ * Mailchimp member is archived, so the only trace kept is a hash of the
++ * email per audience, enough to never add them again.
++ */
++export class Suppressions {
++  private hashes = new Set<string>();
++
++  private key(listId: string, email: string): string {
++    return createHash("sha256").update(`${listId}:${email.trim().toLowerCase()}`).digest("hex");
++  }
++
++  add(listId: string, email: string): void {
++    this.hashes.add(this.key(listId, email));
++  }
++
++  has(listId: string, email: string): boolean {
++    return this.hashes.has(this.key(listId, email));
++  }
++}
+diff --git a/src/webhooks/stripe-webhook.ts b/src/webhooks/stripe-webhook.ts
+index 95a296d..5556f6f 100644
+--- a/src/webhooks/stripe-webhook.ts
++++ b/src/webhooks/stripe-webhook.ts
+@@ -10,8 +10,22 @@ import { verifyStripeSignature } from "./signature.js";
+  * POST /webhooks/stripe
+  *
+  * Stripe expects a 2xx quickly, so the handler checks the signature, queues
+- * the event and returns; the worker does the real work.
++ * the event and returns; the worker does the real work. Only live events the
++ * worker uses are queued; the rest are counted and acknowledged.
+  */
++export const HANDLED_EVENT_TYPES = new Set([
++  "customer.created",
++  "customer.updated",
++  "customer.deleted",
++  "checkout.session.completed",
++  "invoice.paid",
++  "customer.subscription.created",
++  "customer.subscription.updated",
++  "customer.subscription.deleted",
++  "customer.subscription.paused",
++  "customer.subscription.resumed",
++]);
++
+ export async function handleStripeWebhook(
+   request: WebhookRequest,
+   deps: {
+@@ -41,6 +55,15 @@ export async function handleStripeWebhook(
+     return { status: 200 };
+   }
+ 
++  if (!event.livemode) {
++    deps.metrics.increment("webhook.filtered.test_mode");
++    return { status: 200 };
++  }
++  if (!HANDLED_EVENT_TYPES.has(event.type)) {
++    deps.metrics.increment(`webhook.filtered.${event.type}`);
++    return { status: 200 };
++  }
++
+   deps.queue.enqueue(event, deps.clock.now());
+   deps.metrics.increment("webhook.queued");
+   deps.logger.debug("webhook.queued", { eventId: event.id, type: event.type, account: event.account });

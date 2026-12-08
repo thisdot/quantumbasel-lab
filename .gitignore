@@ -1,0 +1,13 @@
+node_modules/
+dist/
+var/
+ci/last-run.json
+**/evals/results/
+.DS_Store
+
+# Eval results from claude plugin eval
+lab/module-2-spec-skill/evals*/results/
+
+# Requirements handed out with npm run unlock during module 2
+lab/module-2-spec-skill/requirements/
+lab/preflight-plugin/smoke-evals/results/

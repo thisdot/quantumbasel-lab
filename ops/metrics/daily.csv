@@ -1,0 +1,3 @@
+date,webhook.queued,queue.event.processed,queue.event.ignored,sync.customer.upserted,sync.checkout.upserted,sync.payment.recorded
+2026-11-24,20,20,12,4,4,0
+2026-11-27,6005,5401,3603,899,899,0

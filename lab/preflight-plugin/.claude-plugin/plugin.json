@@ -1,0 +1,8 @@
+{
+  "name": "lab-preflight",
+  "version": "0.2.0",
+  "description": "Smoke test for the lab: proves sign-in, skills, scaffold scripts and a Write grant work in claude plugin eval on this machine, the way the module 2 evals use them.",
+  "experimental": {
+    "evals": "smoke-evals"
+  }
+}

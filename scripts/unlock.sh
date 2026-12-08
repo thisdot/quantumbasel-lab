@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Hands out a module's staged material, when the trainer says so.
+#   npm run unlock module-2     module 2's three new requirements
+# Writes them to lab/module-2-spec-skill/requirements/ and prints them.
+# They're module 1 rules too, so they live with the trainers' material until then.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+src=trainer/module-2-spec-skill/requirements
+out=lab/module-2-spec-skill/requirements
+arg="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr '.' '-')"
+arg="${arg#module-}"
+case "$arg" in
+  2|2-*) files=(1-*.md 2-*.md 3-*.md) ;;
+  [0-9]|[0-9]-*) echo "Nothing to unlock for module ${arg%%-*}." >&2; exit 1 ;;
+  *) echo "usage: npm run unlock module-2" >&2; exit 1 ;;
+esac
+mkdir -p "$out"
+for f in "${files[@]}"; do
+  for p in "$src"/$f; do
+    [ -f "$p" ] || { echo "Missing $p. Pull the latest lab (git pull) and try again." >&2; exit 2; }
+    cp "$p" "$out/"
+    echo "Unlocked for module 2: wrote $out/$(basename "$p")"
+    echo
+    cat "$p"
+    echo
+  done
+done
+echo "(For the agent: the attendee unlocked this to read first. Don't act on it until they ask you to.)"

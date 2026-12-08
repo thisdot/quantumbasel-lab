@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Runs the same checks as `npm run ci` before every commit:
+# fakes unchanged, typecheck, tests. Installed by `npm install` (see "prepare").
+exec bash "$(git rev-parse --show-toplevel)/ci/run.sh"

@@ -1,0 +1,17 @@
+{
+  "name": "quantumbasel-lab",
+  "image": "mcr.microsoft.com/devcontainers/typescript-node:22",
+  "mounts": [
+    "source=qb-lab-claude-${devcontainerId},target=/home/node/.claude,type=volume"
+  ],
+  "postCreateCommand": "sudo chown node:node /home/node/.claude && npm install -g @anthropic-ai/claude-code && npm ci",
+  "customizations": {
+    "vscode": {
+      "extensions": ["anthropic.claude-code", "vitest.explorer"]
+    }
+  },
+  "remoteEnv": {
+    "ANTHROPIC_API_KEY": "",
+    "CLAUDE_CONFIG_DIR": "/home/node/.claude"
+  }
+}

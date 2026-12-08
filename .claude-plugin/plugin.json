@@ -1,0 +1,6 @@
+{
+  "name": "lab-skills",
+  "version": "0.0.0",
+  "description": "The lab's skills in .claude/skills/, packaged so claude plugin eval can test them in place.",
+  "skills": ["./.claude/skills/"]
+}
