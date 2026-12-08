@@ -13,6 +13,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "scenario": "tsx src/cli.ts",
+    "pr-proof": "node --import tsx scripts/pr-proof/main.ts",
+    "pr-proof-eval": "claude plugin eval . --eval-dir lab/module-3-agent-proof/evals-pr-proof --scaffold --allow-tools Bash Write --runs 1 --concurrency 4 --no-publish --trust-plugin",
     "explore": "node --import tsx src/explore/cli.ts",
     "assess": "tsx scripts/assess-risk.ts",
     "assess-eval": "claude plugin eval . --eval-dir skill-evals --scaffold --allow-tools Bash Write --concurrency 2 --no-publish --trust-plugin",
