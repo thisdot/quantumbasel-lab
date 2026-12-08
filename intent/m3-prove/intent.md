@@ -22,6 +22,7 @@ Review is the bottleneck. A PR description today says what changed, so the revie
 ## Constraints
 
 - Cites evidence; never invents it. Every claim of proof links to a file, test name or record that exists on the branch or in the run's output.
+- Prefer executable proof (test runs, the revert check, CI results, recorded calls) over prose. A model's summary is never the only proof of a criterion.
 - Missing proof is shown, not hidden or reworded as success.
 - Writes Markdown only. Opening the PR is a separate step.
 - Checking that a test fails without the change must not leave the branch altered.

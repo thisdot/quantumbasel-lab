@@ -23,6 +23,7 @@ Tests and the scripted scenarios only check what someone already thought of. The
 - All time goes through the injected `Clock`; no network and no API keys, same as the rest of the lab.
 - State must carry across separate commands in one session, and a session must be resettable to a known start.
 - Exploration finds bugs; it is not a gate. A find without a failing test is a lead, not a result.
+- When a find is a kind of mistake a test, type or lint rule could catch every time, prefer adding that check over adding guidance to the skill. The skill covers only what no tool can decide.
 - The skill must stay small enough to load alongside the intent and spec skills, and must not encode the hidden tests' rules.
 - Evals follow the module 2 convention (graders and trigger cases) so they run the same way.
 - Finished in a training session: an exploration of one ticket should take minutes, not an hour (dry run: about 4 to 6 minutes).

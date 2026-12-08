@@ -22,6 +22,7 @@ Agents open branches faster than people can read them, and today every branch ge
 
 - Input is a branch (and its base, `main` by default); no other context is required.
 - The always-High rule cannot be argued down by the model: a branch that touches a guarded path is High even if the change looks harmless.
+- Prefer deterministic rules (path and diff checks a script can run) over model judgment. Rules decide first, and a model only weighs what no rule can decide; it can raise a tier, never lower one a rule set.
 - Same branch, same base, same tier: the rating must be repeatable.
 - Reads only. Rating a branch changes nothing in the repo.
 - Does not read or depend on `fakes/`, `trainer/` or `demo/`.
