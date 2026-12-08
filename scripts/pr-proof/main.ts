@@ -33,7 +33,8 @@ const USAGE = `Usage: npm run pr-proof -- --ticket <ticket> [options]
   --map <file>             Proof map: which tests and records prove which criterion
                            (default var/pr-proof/<ticket>/proof-map.json if it exists)
   --scenario <name>        A scenario whose var/<name>/ records to cite (repeatable)
-  --exploration <path>     An exploration record file or folder to cite (repeatable)
+  --exploration <path>     An exploration record file or folder to cite (repeatable;
+                           default intent/<ticket>/exploration.md if it exists)
   --out <file>             Where to write the Markdown (default var/pr-proof/<ticket>/pr.md)
   --require-proof          Exit 1 if any criterion is not proven by a test or record
 `;
@@ -135,7 +136,8 @@ export function writeProof(o: Options, cwd: string, runTests: TestRunner = runVi
     gates: readGateHistory(o.gateHistory && at(o.gateHistory)),
     ci: readCi(at(join("ci", "last-run.json"))),
     scenarios: o.scenarios.map((s) => summariseRecordIn(cwd, join("var", s))),
-    explorations: o.explorations.map((e) => summariseRecordIn(cwd, e)),
+    // The explore stage copies its record next to the intent (`npm run explore -- report --output intent/<ticket>/exploration.md`).
+    explorations: (o.explorations.length > 0 ? o.explorations : [join(dirname(specPath), "exploration.md")].filter((p) => existsSync(at(p)))).map((e) => summariseRecordIn(cwd, e)),
     openFinds: map.openFinds,
   };
   const report: Report = { ...partial, lookHere: lookHere(partial) };

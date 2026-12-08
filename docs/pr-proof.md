@@ -34,7 +34,7 @@ Lists anything a reviewer should not miss: missing or High risk tier, a pending 
 | Gate history | `--gate-history` | A list (or `{ "stages": [...] }`) of `{ "stage", "attempts" or "retries", "status", "reason" }` |
 | CI | always | `ci/last-run.json` from `npm run ci` |
 | Scenarios | `--scenario <name>` | `var/<name>/` (line counts, 4xx/5xx counts in `.jsonl` files) |
-| Exploration | `--exploration <path>` | Any record file or folder |
+| Exploration | `--exploration <path>` (default `intent/<ticket>/exploration.md` if it exists) | `npm run explore` records: `var/explore/<session>/` or the copy next to the intent |
 | Proof map | `--map` | `{ "criteria": { "AC3": { "tests": [...], "records": [...], "note": "..." } }, "openFinds": [{ "summary", "record" }] }` |
 
 Exit codes: 0 written; 1 written, but `--require-proof` was given and a criterion has neither a proving test nor a record; 2 could not run.

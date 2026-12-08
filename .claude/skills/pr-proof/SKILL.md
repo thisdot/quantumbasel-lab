@@ -11,7 +11,7 @@ The proof comes from `npm run pr-proof`, not from you. It runs the tests at the 
    { "criteria": { "AC3": { "tests": ["describe > title"], "records": ["var/black-friday/alerts.jsonl"] } },
      "openFinds": [{ "summary": "Exploration find not fixed here", "record": "var/explore/..." }] }
    ```
-   Cite only tests and files that exist. Use `records` for what a test can't reach (alerts, rate limits over time): scenario output in `var/<scenario>/` or exploration records. A `note` is shown to the reviewer but never counts as proof.
+   Cite only tests and files that exist. Use `records` for what a test can't reach (alerts, rate limits over time): scenario output in `var/<scenario>/` or exploration records (`var/explore/<session>/`, or `intent/<ticket>/exploration.md`, which is picked up by default). A `note` is shown to the reviewer but never counts as proof.
 3. **Run it** with every input you have:
    `npm run pr-proof -- --ticket <ticket> --risk <risk.json> --gate-history <gates.json> --scenario <name> --exploration <path>`
 4. **Hand over `var/pr-proof/<ticket>/pr.md` as written.** Don't edit statuses, soften the "Look here" list, or add prose claims. If a criterion is not proven, say so; adding a test that fails without the change is implementation work, not part of this step.

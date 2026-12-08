@@ -99,6 +99,14 @@ describe("pr-proof command line", () => {
     expect(findSpec(repo, "ENG-8")).toBe("intent/ENG-8/spec.md");
   });
 
+  it("cites the exploration record next to the intent by default", () => {
+    const repo = exampleRepo();
+    writeIn(repo, "intent/ENG-7/exploration.md", "# Exploration\n- find: dup webhook\n");
+    const result = writeProof(parseArgs(["--ticket", "ENG-7"]), repo, runner);
+    expect(result.report!.explorations).toMatchObject([{ path: "intent/ENG-7/exploration.md", exists: true }]);
+    expect(readFileSync(join(repo, "var/pr-proof/ENG-7/pr.md"), "utf8")).toContain("- **Exploration** `intent/ENG-7/exploration.md`: exploration.md 2 lines.");
+  });
+
   it("writes the PR and its evidence from a branch, citing the risk, map, CI and records it was given", () => {
     const repo = exampleRepo();
     writeIn(repo, "var/assess/work/risk.json", JSON.stringify({ schemaVersion: 1, status: "rated", tier: "Low", reasons: [] }));

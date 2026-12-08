@@ -5,7 +5,7 @@
  * input is missing or unreadable instead of guessing.
  */
 import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { basename, join, relative, resolve, sep } from "node:path";
 
 // ---------- risk ----------
 
@@ -237,7 +237,7 @@ export function summariseRecord(path: string): RecordSummary {
         .sort()
         .map((name) => ({ name, full: join(path, name) }))
         .filter((f) => lstatSync(f.full).isFile())
-    : [{ name: path, full: path }];
+    : [{ name: basename(path), full: path }];
   const files = paths.map(({ name, full }) => {
     let text: string;
     try {
