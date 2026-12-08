@@ -1,6 +1,6 @@
 export const meta = {
   name: 'lights-out',
-  description: 'From a reviewed intent to a branch and PR Markdown with proof, with no human mid-run: spec, implement, assess risk, explore, prove. Stops for a human when a gate fails three times. Args: the ticket (ENG-118), optionally base (default main), budgetMinutes (default 60) and note (when relaunching a stopped run).',
+  description: 'From a reviewed intent to a branch and PR Markdown with proof, with no human mid-run: spec, implement, assess risk, explore, prove. Stops for a human when a stage fails its gate twice. Args: the ticket (ENG-118), optionally base (default main), budgetMinutes (default 60) and note (when relaunching a stopped run).',
 }
 
 // Every gate is a command with an exit code (scripts/lights-out/gate.ts); no
@@ -9,7 +9,7 @@ export const meta = {
 // the agents' guard hook (.claude/hooks/lights-out-guard.mjs) keeps them off the
 // stand-ins, the reviewed intent and the guardrails. See docs/lights-out.md.
 
-const MAX_FAILURES = 3 // two retries; the third failure stops the run
+const MAX_FAILURES = 2 // two tries per stage: a second failure stops the run
 
 // ---------- input ----------
 
@@ -36,7 +36,7 @@ if (input.error) return input.error
 const { ticket, base, budgetMinutes, note } = input
 const branch = `lights-out/${ticket.toLowerCase()}`
 const out = `var/lights-out/${ticket}`
-// A relaunch with a note gives each stage three more attempts; only those see the note,
+// A relaunch with a note gives each stage two more tries; only those see the note,
 // so the earlier attempts keep their prompts and return their saved results.
 const budget = note ? 2 * MAX_FAILURES : MAX_FAILURES
 

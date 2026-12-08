@@ -72,17 +72,17 @@ describe("lights-out workflow", () => {
     expect(calls.find((c) => c.agentType === "lights-out-explorer")!.prompt).toMatch(/about 40 steps/);
   });
 
-  it("retries a failed gate with its failures, and stops on the third failure with a report", async () => {
+  it("retries a failed gate with its failures, and stops on the second failure with a report", async () => {
     const gates: GateFn = (check) => (check === "implement" ? { pass: false, failures: [`CI failed: expected 2 to be 3`] } : { pass: true });
     const { result, calls, gateCalls } = await runWorkflow("ENG-1", gates);
     const builds = calls.filter((c) => c.agentType === "lights-out-builder");
-    expect(builds.map((c) => c.label)).toEqual(["implement #1", "implement #2", "implement #3"]);
+    expect(builds.map((c) => c.label)).toEqual(["implement #1", "implement #2"]);
     expect(builds[0]!.prompt).not.toMatch(/failed on the last attempt/);
     expect(builds[1]!.prompt).toMatch(/expected 2 to be 3/);
     expect(gateCalls.at(-1)).toBe("gate: stop #1");
     expect(calls.at(-1)!.prompt).toMatch(/--stage implement/);
     expect(result).toMatch(/Needs a human: ENG-1 stopped at implement/);
-    expect(result).toMatch(/failed 3 times/);
+    expect(result).toMatch(/failed 2 times/);
     expect(calls.some((c) => c.label.startsWith("gate: assess"))).toBe(false);
   });
 
@@ -92,12 +92,12 @@ describe("lights-out workflow", () => {
     expect(result).toMatch(/start the run again/);
   });
 
-  it("on relaunch with a note, repeats the same calls up to the stop, then gives the stage three more attempts that see the note", async () => {
+  it("on relaunch with a note, repeats the same calls up to the stop, then gives the stage two more tries that see the note", async () => {
     let implementGates = 0;
     const gates: GateFn = (check) => {
       if (check !== "implement") return { pass: true, facts: check === "assess" ? { tier: "Low" } : {} };
       implementGates += 1;
-      return implementGates <= 4 ? { pass: false, failures: ["CI failed"] } : { pass: true };
+      return implementGates <= 3 ? { pass: false, failures: ["CI failed"] } : { pass: true };
     };
     const first = await runWorkflow("ENG-1", gates);
     implementGates = 0;
@@ -106,10 +106,10 @@ describe("lights-out workflow", () => {
     // Same prompts in the same order, so the runtime returns the saved results for all of them.
     expect(second.calls.slice(0, firstBeforeStop.length).map((c) => c.prompt)).toEqual(firstBeforeStop);
     const builds = second.calls.filter((c) => c.agentType === "lights-out-builder");
-    expect(builds.map((c) => c.label)).toEqual(["implement #1", "implement #2", "implement #3", "implement #4", "implement #5"]);
-    expect(builds[2]!.prompt).not.toMatch(/per merchant/);
-    expect(builds[3]!.prompt).toMatch(/per merchant/);
-    expect(second.result).toMatch(/retries: implement 4/);
+    expect(builds.map((c) => c.label)).toEqual(["implement #1", "implement #2", "implement #3", "implement #4"]);
+    expect(builds[1]!.prompt).not.toMatch(/per merchant/);
+    expect(builds[2]!.prompt).toMatch(/per merchant/);
+    expect(second.result).toMatch(/retries: implement 3/);
   });
 
   it("sends exploration finds to the builder once, and their open finds on to the proof map", async () => {
@@ -174,7 +174,6 @@ describe("lights-out workflow", () => {
     expect(JSON.parse(Buffer.from(hex, "hex").toString("utf8"))).toEqual([
       "spec #1: the guard blocked intent/ENG-1/spec.md — “unexpected”",
       "spec #2: the guard blocked intent/ENG-1/spec.md — “unexpected”",
-      "spec #3: the guard blocked intent/ENG-1/spec.md — “unexpected”",
     ]);
     expect(stop).toMatch(/^npm run -s gate -- stop --ticket ENG-1 --base main --attempt 1 --stage spec --problems [0-9a-f]+$/m);
     expect(result).toMatch(/Problems the agents reported:\n- spec #1: the guard blocked/);

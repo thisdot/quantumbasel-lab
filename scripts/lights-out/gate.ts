@@ -477,7 +477,7 @@ export function stopReport(entries: LogEntry[], ticket: string, stage: string, b
     "",
     `> Relaunch the lights-out run for ${ticket} with note "<what you changed or decided>"`,
     "",
-    "Stages that passed return their saved results; this stage gets three more attempts and sees your note.",
+    "Stages that passed return their saved results; this stage gets two more tries and sees your note.",
     "",
   ];
   return lines.join("\n");
