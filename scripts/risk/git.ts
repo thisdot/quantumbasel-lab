@@ -1,0 +1,80 @@
+/**
+ * Reads what a branch changed, from git, without changing anything.
+ */
+import { execFileSync } from "node:child_process";
+import type { ChangeStatus, FileChange } from "./rate.js";
+
+export class GitError extends Error {}
+
+function git(cwd: string, args: string[]): string {
+  try {
+    return execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
+  } catch (error) {
+    const stderr = (error as { stderr?: string }).stderr?.trim();
+    throw new GitError(`git ${args.join(" ")} failed${stderr ? `: ${stderr}` : ""}`);
+  }
+}
+
+/** The commit a ref points to; throws GitError if it doesn't exist. */
+export function resolveCommit(cwd: string, ref: string): string {
+  return git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).trim();
+}
+
+export function mergeBase(cwd: string, base: string, head: string): string {
+  return git(cwd, ["merge-base", base, head]).trim();
+}
+
+/** A file's contents at a commit, or undefined if it doesn't exist there. */
+export function readAtCommit(cwd: string, commit: string, path: string): string | undefined {
+  try {
+    return execFileSync("git", ["show", `${commit}:${path}`], {
+      cwd,
+      encoding: "utf8",
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+function changedLines(cwd: string, from: string, to: string, paths: string[]): { added: string[]; removed: string[] } {
+  const diff = git(cwd, ["diff", "--no-color", "--no-ext-diff", "--unified=0", "-M", from, to, "--", ...paths]);
+  const added: string[] = [];
+  const removed: string[] = [];
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("+++") || line.startsWith("---")) continue;
+    if (line.startsWith("+")) added.push(line.slice(1));
+    else if (line.startsWith("-")) removed.push(line.slice(1));
+  }
+  return { added, removed };
+}
+
+/** Every file that differs between two commits, with its changed lines. */
+export function listChanges(cwd: string, from: string, to: string): FileChange[] {
+  const out = git(cwd, ["diff", "--no-color", "--no-ext-diff", "--name-status", "-z", "-M", from, to]);
+  const parts = out.split("\0").filter((p) => p !== "");
+  const changes: FileChange[] = [];
+  for (let i = 0; i < parts.length; ) {
+    const code = parts[i++]!;
+    const letter = code[0];
+    let change: Omit<FileChange, "addedLines" | "removedLines">;
+    if (letter === "R" || letter === "C") {
+      const oldPath = parts[i++]!;
+      const path = parts[i++]!;
+      change = letter === "R" ? { path, oldPath, status: "R" } : { path, status: "A" };
+    } else {
+      const path = parts[i++]!;
+      const status: ChangeStatus = letter === "A" ? "A" : letter === "D" ? "D" : "M";
+      change = { path, status };
+    }
+    const { added, removed } = changedLines(cwd, from, to, [change.path, ...(change.oldPath ? [change.oldPath] : [])]);
+    const full: FileChange = { ...change, addedLines: added, removedLines: removed };
+    if (change.path.endsWith(".json")) {
+      full.before = readAtCommit(cwd, from, change.oldPath ?? change.path);
+      full.after = readAtCommit(cwd, to, change.path);
+    }
+    changes.push(full);
+  }
+  return changes;
+}

@@ -1,0 +1,275 @@
+{
+  "version": 1,
+  "about": "Branch risk rules for scripts/assess-risk.ts. Always read from the base branch, never from the branch being rated. Rules decide first; the tier is the highest tier any rule sets. A model may only weigh files no rule decided, and can raise the tier, never lower it. See docs/risk-assessment.md.",
+  "rules": [
+    {
+      "id": "guardrail-ci-and-hooks",
+      "tier": "High",
+      "reason": "Changes the checks every commit and push must pass (CI script or git hooks).",
+      "paths": [
+        "ci/**",
+        ".githooks/**",
+        "scripts/install-hooks.sh",
+        ".github/workflows/**"
+      ]
+    },
+    {
+      "id": "guardrail-agent-settings",
+      "tier": "High",
+      "reason": "Changes what agents are allowed to do or how they behave (settings, hooks, agents, skills, workflows, plugin manifest, CLAUDE.md).",
+      "paths": [
+        ".claude/settings*.json",
+        ".claude/agents/**",
+        ".claude/skills/**",
+        ".claude/workflows/**",
+        ".claude/hooks/**",
+        ".claude/commands/**",
+        ".claude-plugin/**",
+        "**/CLAUDE.md"
+      ]
+    },
+    {
+      "id": "guardrail-policy",
+      "tier": "High",
+      "reason": "Changes a policy or gate a branch is judged by (gates/, including these risk rules, or the risk assessor itself).",
+      "paths": [
+        "gates/**",
+        "scripts/assess-risk.ts",
+        "scripts/risk/**"
+      ]
+    },
+    {
+      "id": "guardrail-codeowners",
+      "tier": "High",
+      "reason": "Changes who must review which files (CODEOWNERS).",
+      "paths": [
+        "CODEOWNERS",
+        ".github/CODEOWNERS",
+        "docs/CODEOWNERS"
+      ]
+    },
+    {
+      "id": "guardrail-package-scripts",
+      "tier": "High",
+      "reason": "Changes the package.json scripts that run CI, hooks and the exercises.",
+      "paths": [
+        "package.json"
+      ],
+      "jsonKey": "scripts"
+    },
+    {
+      "id": "guardrail-lab-stand-ins",
+      "tier": "High",
+      "reason": "Changes the lab's stand-ins, trainer material, demos or the scripts that guard them; agents must not change these.",
+      "paths": [
+        "fakes/**",
+        "trainer/**",
+        "demo/**",
+        "scripts/hidden-tests.sh",
+        "scripts/unlock.sh",
+        "scripts/maintainer.sh",
+        "scripts/update-fakes-checksums.sh",
+        "scripts/preflight.sh"
+      ]
+    },
+    {
+      "id": "guardrail-test-config",
+      "tier": "High",
+      "reason": "Changes which tests run or how the code is type-checked.",
+      "paths": [
+        "vitest.config.ts",
+        "tsconfig.json"
+      ]
+    },
+    {
+      "id": "guardrail-evals",
+      "tier": "High",
+      "reason": "Changes what an eval checks (prompts, graders, cases).",
+      "paths": [
+        "evals/**",
+        "lab/**/evals/**",
+        "lab/**/graders/**"
+      ]
+    },
+    {
+      "id": "deleted-test",
+      "tier": "High",
+      "reason": "Deletes a test file, which removes proof.",
+      "paths": [
+        "test/**",
+        "**/*.test.ts"
+      ],
+      "when": "deleted"
+    },
+    {
+      "id": "disabled-test",
+      "tier": "High",
+      "reason": "Skips, focuses or empties out tests (.skip, .only, .todo, xit, xdescribe).",
+      "paths": [
+        "test/**",
+        "**/*.test.ts"
+      ],
+      "lines": {
+        "pattern": "\\b(it|test|describe)\\.(skip|only|todo)\\b|\\bx(it|describe|test)\\(",
+        "side": "added"
+      }
+    },
+    {
+      "id": "webhook-signature",
+      "tier": "High",
+      "reason": "Changes how incoming Stripe webhooks are verified.",
+      "paths": [
+        "src/webhooks/signature.ts"
+      ]
+    },
+    {
+      "id": "vendor-calls",
+      "tier": "Medium",
+      "reason": "Changes how the app calls Stripe or Mailchimp, or what it sends them.",
+      "paths": [
+        "src/mailchimp/**",
+        "src/stripe/**",
+        "src/sync/**",
+        "src/workflows/**",
+        "src/webhooks/**"
+      ]
+    },
+    {
+      "id": "queue-and-scheduling",
+      "tier": "Medium",
+      "reason": "Changes the processing queue, retries or scheduled jobs.",
+      "paths": [
+        "src/queue/**",
+        "src/jobs.ts",
+        "src/clock.ts"
+      ]
+    },
+    {
+      "id": "routing-and-wiring",
+      "tier": "Medium",
+      "reason": "Changes which Stripe account maps to which Mailchimp audience, or how the app is wired.",
+      "paths": [
+        "src/connections.ts",
+        "src/app.ts"
+      ]
+    },
+    {
+      "id": "alerting",
+      "tier": "Medium",
+      "reason": "Changes logging, counters or alerts, so a failure might not be noticed.",
+      "paths": [
+        "src/observability/**"
+      ]
+    },
+    {
+      "id": "retry-and-rate-limit-lines",
+      "tier": "Medium",
+      "reason": "Adds or removes lines about retries, rate limits or backoff.",
+      "paths": [
+        "src/**"
+      ],
+      "lines": {
+        "pattern": "\\b429\\b|retry|Retry-After|backoff|rate.?limit",
+        "side": "either"
+      }
+    },
+    {
+      "id": "personal-data-lines",
+      "tier": "Medium",
+      "reason": "Adds lines that handle more personal data (phone, address, birthday, IP, consent).",
+      "paths": [
+        "src/**"
+      ],
+      "lines": {
+        "pattern": "\\b(phone|PHONE|address|ADDRESS|birthday|BIRTHDAY|ip_address|consent)\\b",
+        "side": "added"
+      }
+    },
+    {
+      "id": "real-time-in-src",
+      "tier": "Medium",
+      "reason": "Adds real time (Date.now, setTimeout, setInterval) in src/, which breaks the injected Clock rule.",
+      "paths": [
+        "src/**"
+      ],
+      "lines": {
+        "pattern": "Date\\.now\\(|setTimeout\\(|setInterval\\(",
+        "side": "added"
+      }
+    },
+    {
+      "id": "vendor-docs",
+      "tier": "Medium",
+      "reason": "Changes the vendor docs agents and people treat as the truth about Stripe and Mailchimp.",
+      "paths": [
+        "docs/vendors/**"
+      ]
+    },
+    {
+      "id": "dependencies-dev",
+      "tier": "Medium",
+      "reason": "Changes dependencies.",
+      "paths": [
+        "package.json"
+      ],
+      "jsonKey": "devDependencies"
+    },
+    {
+      "id": "dependencies-runtime",
+      "tier": "Medium",
+      "reason": "Changes dependencies.",
+      "paths": [
+        "package.json"
+      ],
+      "jsonKey": "dependencies"
+    },
+    {
+      "id": "dependencies-lockfile",
+      "tier": "Medium",
+      "reason": "Changes the locked dependency versions.",
+      "paths": [
+        "package-lock.json"
+      ]
+    },
+    {
+      "id": "docs-and-planning",
+      "tier": "Low",
+      "reason": "Documentation, tickets, intents, specs or ops evidence only.",
+      "paths": [
+        "docs/**",
+        "intent/**",
+        "tickets/**",
+        "ops/**",
+        "README.md",
+        "lab/**/*.md"
+      ]
+    },
+    {
+      "id": "tests-added-or-changed",
+      "tier": "Low",
+      "reason": "Adds or changes tests.",
+      "paths": [
+        "test/**",
+        "**/*.test.ts"
+      ]
+    },
+    {
+      "id": "scenarios",
+      "tier": "Low",
+      "reason": "Changes the scenario runner or scenarios, which are not part of the running app.",
+      "paths": [
+        "src/scenarios/**",
+        "src/cli.ts",
+        "src/lab-environment.ts",
+        "src/lab-interfaces.ts"
+      ]
+    }
+  ],
+  "judgmentGuidance": [
+    "Only files listed in undecided need a judgment; you may also raise any other file, never lower it.",
+    "Raise to High if the change could send marketing email to someone who unsubscribed or never consented, delete subscriber data, cross merchants' data, or weaken a check, test or alert.",
+    "Raise to Medium if it changes behavior a merchant or subscriber could notice, adds a vendor call, changes what data is stored or sent, or changes error handling.",
+    "Keep Low if it changes nothing at runtime (comments, naming, docs) or only adds tests.",
+    "Name the files and say what in the change caused the tier. Size is not a reason."
+  ]
+}
