@@ -7,7 +7,7 @@ One reviewed intent in, a branch and a PR description with proof out, with no hu
 /lights-out ENG-118 base: module-3 budget: 45
 ```
 
-It is a Claude Code workflow (`.claude/workflows/lights-out.js`). Run it in a session started in this repo after the agents in `.claude/agents/` exist (custom agents load when the session starts), with `npm install` done so the git hooks are installed. Watch it with `/workflows`.
+It is a Claude Code workflow (`.claude/workflows/lights-out.js`). Headless (`claude -p`), the session ends its background workflow when its own turn sits idle for about 10 minutes, so ask it to wait for the run's result before it answers. Run it in a session started in this repo after the agents in `.claude/agents/` exist (custom agents load when the session starts), with `npm install` done so the git hooks are installed. Watch it with `/workflows`.
 
 ## What it does
 
@@ -18,7 +18,7 @@ It is a Claude Code workflow (`.claude/workflows/lights-out.js`). Run it in a se
 | Implement | `lights-out-builder` | a commit that changes code and tests, tree clean, git hooks installed (so the commit's pre-commit hook passed). No CI run here |
 | Assess risk | rules first; `lights-out-assessor` with the risk-assessment skill only if files are undecided | the assessor, run from a checkout of the base, rates the branch with no judgment pending |
 | Explore | `lights-out-explorer`, spec-blind, Medium and High only (20 or 40 steps) | none: exploration finds bugs, it is not a gate. Finds with failing tests go to the builder once; out-of-scope finds become open finds in the PR |
-| Verify and prove | the proof writer; then `lights-out-prover` (proof map), then the builder | the one full check, by tier. Low: `npm run pr-proof --require-proof`, which runs the CI checks and the tests once at the branch head; they must pass and every criterion needs a proving test or record. Medium and High: every scenario passes and the exploration record exists, too |
+| Verify and prove | the proof writer; then `lights-out-prover` (proof map), then the builder | the one full check, by tier. Low: `npm run pr-proof --require-proof`, which runs the CI checks and the tests once at the branch head; they must pass and every criterion needs a proving test or record. "Load failure only" doesn't count: a test that fails without the change only because it imports a new module proves nothing about the behaviour. Medium and High: every scenario passes and the exploration record exists, too |
 
 Every gate prints one line of JSON and exits 0 (pass), 1 (fail) or 2 (can't run). The workflow passes a stage only when the exit code is 0 and the JSON says `pass`. A small agent (`lights-out-gate`, Haiku, Bash only) runs each gate, because a workflow script can't run commands; its guard lets it run nothing but the gate command. The gate log (`var/lights-out/<ticket>/gate-log.jsonl`) and the per-stage summary the PR reads (`gates.json`) are written by the gate script, not by any model.
 
