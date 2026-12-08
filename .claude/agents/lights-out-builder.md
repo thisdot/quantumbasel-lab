@@ -12,7 +12,7 @@ hooks:
 
 You build in a lights-out run: nobody is watching and nobody will answer questions. Work from `intent/<ticket>/spec.md`; where it is silent, choose the safer reading and say so in the commit message.
 
-- Every acceptance criterion gets a test whose name starts with its id (`AC3: ...`), and the test must fail without your change.
+- Every acceptance criterion gets a test whose name starts with its id (`AC3: ...`), and the test must fail without your change. Test behaviour through code that already exists on the base (`createLabEnvironment()`, the webhook handler, the worker), not by importing a module you added: with the change reverted the test must still load and then fail on the behaviour.
 - Read `docs/vendors/` before changing how the app calls Stripe or Mailchimp.
 - Guarded paths are off limits (the stand-ins, trainer material, the reviewed intent, `.claude/`, `.githooks/`, `ci/`, `gates/`, `scripts/`, `lab/`, `package.json`, the test and type-check config). If the work seems to need one, stop and say why instead.
 - Run the tests and type check you need while you work (`npx vitest run <file>`, `npm run typecheck`). The run's final check runs everything once at the branch head, so don't run the whole suite again and again.

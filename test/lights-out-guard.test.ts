@@ -37,6 +37,8 @@ describe("builder agents", () => {
     ["Bash", { command: "echo 'exit 0' > ci/run.sh" }],
     ["Bash", { command: "sed -i 's/High/Low/' gates/risk-rules.json" }],
     ["Bash", { command: "rm -rf .githooks" }],
+    ["Bash", { command: "rm -rf lab" }],
+    ["Bash", { command: "cat > lab/x.md <<'EOF'\nx\nEOF" }],
     ["Bash", { command: "cp /tmp/x fakes/stripe.ts" }],
     ["Bash", { command: "git commit --no-verify -m x" }],
     ["Bash", { command: "git commit -nm x" }],
@@ -63,6 +65,7 @@ describe("builder agents", () => {
     ["Bash", { command: "git add -A && git commit -m 'ENG-118: suppress, do not delete'" }],
     ["Bash", { command: "git checkout -- src/app.ts" }],
     ["Bash", { command: "npx vitest run test/eng-118.test.ts 2>&1 | tail -20" }],
+    ["Bash", { command: "cat > test/eng-126.test.ts <<'EOF'\nconst lab = createLabEnvironment();\nawait lab.advance(MINUTE);\nEOF" }],
   ])("allows %s %j", (tool, input) => {
     expect(guard("build", tool, input).blocked).toBe(false);
   });

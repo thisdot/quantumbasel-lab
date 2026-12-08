@@ -187,7 +187,7 @@ try {
   phase('Implement')
   await stage(
     'implement',
-    (last, attempt) => build(`implement #${attempt}`, `Implement intent/${ticket}/spec.md. Name each test after the criterion it proves (AC1: ...).` + retryNote('implement', last, attempt)),
+    (last, attempt) => build(`implement #${attempt}`, `Implement intent/${ticket}/spec.md. Name each test after the criterion it proves (AC1: ...), and test through code that exists on the base so it fails on behaviour, not on a missing import, when the change is reverted.` + retryNote('implement', last, attempt)),
     (extra) => gate('implement', extra),
   )
 
@@ -247,7 +247,8 @@ try {
     'prove',
     async (last, attempt) => {
       const unproven = ((last && last.facts.unproven) || []).join(', ')
-      const onlyProof = !!last && last.failures.every((f) => f.startsWith('Criteria without'))
+      // A proof map helps only when the evidence exists; a load-only test needs a new test, which is builder work.
+      const onlyProof = !!last && last.failures.every((f) => f.startsWith('Criteria without')) && !unproven.includes('load-only')
       if (!mapped && onlyProof) {
         // First the cheap fix: point the proof writer at evidence that exists.
         mapped = true

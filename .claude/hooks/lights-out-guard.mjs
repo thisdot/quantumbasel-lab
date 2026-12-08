@@ -48,10 +48,18 @@ function words(command) {
   return command.split(/[\s;&|<>()`"'=]+/).filter(Boolean);
 }
 
+/** Commands that can change a whole folder named on its own (rm -rf lab). */
+const FOLDER_WRITERS = new Set(["rm", "rmdir", "mv", "cp", "ln", "chmod", "chown", "touch", "git", "find", "rsync"]);
+
 function mentionsGuarded(segment, root) {
+  const cmd = segment.trim().split(/\s+/)[0] ?? "";
   return words(segment).some((w) => {
     const r = rel(root, w);
-    return !r.startsWith("..") && guardedPath(r);
+    if (r.startsWith("..") || !guardedPath(r)) return false;
+    // A bare folder name ("lab", "ci") is often just a word, for example a variable in
+    // a heredoc; count it only after a command that acts on folders. Paths ("lab/x") always count.
+    const bareFolder = !w.includes("/") && GUARDED.includes(`${r}/`);
+    return !bareFolder || FOLDER_WRITERS.has(cmd);
   });
 }
 

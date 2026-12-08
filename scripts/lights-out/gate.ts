@@ -23,7 +23,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseCriteria } from "../pr-proof/criteria.js";
 
@@ -248,10 +248,24 @@ function prepare(c: Ctx): void {
     git(c.cwd, exists ? ["switch", c.branch] : ["switch", "-c", c.branch, c.o.base]);
     c.facts.created = !exists;
   }
+  clearRunFiles(c);
   c.facts.branch = c.branch;
   c.facts.base = c.o.base;
   c.facts.intent = `${c.dir}/intent.md`;
   invariants(c);
+}
+
+/**
+ * A new run starts without an earlier run's outputs: a stale judgment, risk rating,
+ * exploration record or proof map would be read as this run's. The gate log stays
+ * (history is per run, from the last prepare).
+ */
+function clearRunFiles(c: Ctx): void {
+  const { risk, judgment } = assessDir(c.o.ticket, c.branch);
+  const ticket = c.dir.slice("intent/".length);
+  const stale = [dirname(judgment), risk, explorationPath(c.o.ticket), join("var", "lights-out", c.o.ticket, "needs-human.md"), join("var", "pr-proof", ticket), join("var", "explore", c.o.ticket)];
+  for (const p of stale) rmSync(join(c.cwd, p), { recursive: true, force: true });
+  c.facts.cleared = stale;
 }
 
 function spec(c: Ctx): void {
@@ -387,7 +401,16 @@ function prove(c: Ctx): void {
   c.facts.ci = evidence.ci;
   // The proof writer runs the CI checks at the branch head; a proof over a failing build is no proof.
   if (r.code !== 2 && evidence.ci !== "pass") c.failures.push(`CI checks at the branch head did not pass: ${evidence.ciFailed.join(", ") || evidence.ci}.`);
-  if (r.code === 1) c.failures.push(`Criteria without a proving test or record: ${unproven.join(", ") || "(see the PR's table)"}.`);
+  // "Load failure only" doesn't count: the test fails without the change only because its new import is gone.
+  if (r.code === 1 || unproven.length > 0) {
+    const loadOnly = unproven.filter((u) => u.includes("load-only"));
+    c.failures.push(
+      `Criteria without a proving test or record: ${unproven.join(", ") || "(see the PR's table)"}.` +
+        (loadOnly.length
+          ? " load-only means the test fails without the change only because its file no longer loads (it imports a new module). Test the behaviour through code that exists on the base (createLabEnvironment, the webhook handler, the worker), so the test still loads with the change reverted and fails on the behaviour."
+          : ""),
+    );
+  }
   else if (r.code !== 0) c.failures.push(`The proof writer could not run (exit ${r.code}):\n${tail(r.output, 15)}`);
 }
 
@@ -398,7 +421,7 @@ function readEvidence(path: string): { unproven: string[]; ci: string; ciFailed:
       ci?: { state?: string; status?: string; steps?: Array<{ step: string; status: string }> };
     };
     return {
-      unproven: (evidence.criteria ?? []).filter((k) => !["proven", "record-only", "load-only"].includes(k.status)).map((k) => `${k.id} (${k.status})`),
+      unproven: (evidence.criteria ?? []).filter((k) => !["proven", "record-only"].includes(k.status)).map((k) => `${k.id} (${k.status})`),
       ci: evidence.ci?.state === "read" ? String(evidence.ci.status) : `not run (${evidence.ci?.state ?? "missing"})`,
       ciFailed: (evidence.ci?.steps ?? []).filter((st) => st.status !== "pass").map((st) => st.step),
     };

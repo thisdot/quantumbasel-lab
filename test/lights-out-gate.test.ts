@@ -102,6 +102,18 @@ describe("prepare", () => {
     expect(git(cwd, "branch", "--show-current").trim()).toBe("lights-out/eng-1");
   });
 
+  it("clears an earlier run's outputs so they aren't read as this run's", () => {
+    const cwd = repo();
+    for (const p of ["var/assess/lights-out-eng-1/judgment.json", "var/lights-out/ENG-1/risk.json", "var/lights-out/ENG-1/exploration.md", "var/pr-proof/ENG-1/proof-map.json"]) write(cwd, p, "{}");
+    write(cwd, "var/lights-out/ENG-1/gate-log.jsonl", "");
+    runGate(opts("prepare"), cwd, fakeRunner().run);
+    expect(existsSync(join(cwd, "var/assess/lights-out-eng-1"))).toBe(false);
+    expect(existsSync(join(cwd, "var/lights-out/ENG-1/risk.json"))).toBe(false);
+    expect(existsSync(join(cwd, "var/lights-out/ENG-1/exploration.md"))).toBe(false);
+    expect(existsSync(join(cwd, "var/pr-proof/ENG-1"))).toBe(false);
+    expect(existsSync(join(cwd, "var/lights-out/ENG-1/gate-log.jsonl"))).toBe(true);
+  });
+
   it("won't switch branches over uncommitted work", () => {
     const cwd = repo();
     write(cwd, "src/app.ts", "dirty\n");
@@ -257,6 +269,17 @@ describe("prove: the one full check, scaled by tier", () => {
       return { code: 0, output: "" };
     };
     expect(runGate(opts("prove", { tier: "Low" }), cwd, fakeRunner({ proof: failing }).run).failures.join()).toMatch(/CI checks at the branch head did not pass: typecheck/);
+  });
+
+  it("doesn't count a test that only fails to load without the change as proof", () => {
+    const cwd = built();
+    const loadOnly = (_args: string[], dir: string) => {
+      write(dir, "var/pr-proof/ENG-1/evidence.json", JSON.stringify({ criteria: [{ id: "AC1", status: "load-only" }], ci: CI_PASS }));
+      return { code: 0, output: "" };
+    };
+    const r = runGate(opts("prove", { tier: "Low" }), cwd, fakeRunner({ proof: loadOnly }).run);
+    expect(r.status).toBe("fail");
+    expect(r.failures.join()).toMatch(/AC1 \(load-only\).*code that exists on the base/);
   });
 
   it("runs every scenario and needs an exploration record on a Medium or High branch", () => {
