@@ -77,8 +77,22 @@ export interface CliResult {
   stderr: string;
 }
 
-/** Runs the command in `cwd`. Writes nothing except the --output file. */
+/**
+ * Runs the command in `cwd`. Writes nothing except the --output file.
+ * Any unexpected failure (git missing, --output not writable) is exit 2, never 1,
+ * so a gate can't read a crash as a rating.
+ */
 export function runCli(argv: string[], cwd: string): CliResult {
+  try {
+    return run(argv, cwd);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const result = { schemaVersion: SCHEMA_VERSION, status: "error", error: `unexpected failure: ${message}` };
+    return { exitCode: EXIT.couldNotRate, stdout: `${JSON.stringify(result, null, 2)}\n`, stderr: `Could not rate: ${message}\n` };
+  }
+}
+
+function run(argv: string[], cwd: string): CliResult {
   const parsed = parseArgs(argv);
   if (!parsed.ok) return { exitCode: EXIT.usage, stdout: "", stderr: `${parsed.error}\n\n${USAGE}\n` };
   const { args } = parsed;

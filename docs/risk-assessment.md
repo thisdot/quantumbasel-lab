@@ -26,18 +26,18 @@ Rules only, the result is repeatable: same branch, same base, same tier and reas
 | --- | --- |
 | `id`, `tier`, `reason` | Name, tier it sets (`Low`, `Medium`, `High`) and the reason shown to the reviewer |
 | `paths` | Globs matched against the file's path (and its old path for a rename). `*` stays within a folder, `**` crosses folders |
-| `when` | Optional: `added`, `deleted` or `changed` (default, any change) |
-| `lines` | Optional: `{ "pattern": "<regex>", "side": "added" \| "removed" \| "either" }`; fires only if a changed line matches |
-| `jsonKey` | Optional: fires only if that top-level key differs between the two sides (for example `package.json` `scripts`) |
+| `when` | Optional: `added`, `deleted` or `changed` (default, any change). A rename out of the rule's paths counts as deleted, a rename into them as added |
+| `lines` | Optional: `{ "pattern": "<regex>", "flags": "i", "side": "added" \| "removed" \| "either" \| "net-removed" }`; fires only if a changed line matches. `net-removed` fires only when more removed lines match than added ones (a test renamed is fine, a test dropped is not) |
+| `jsonKey` | Optional: fires only if that top-level key differs between the two sides (for example `package.json` `scripts`). Renaming the file out of the rule's paths counts as removing the key |
 
 `judgmentGuidance` holds the plain-language guidance a model uses for undecided files. It is copied into the output so the model reads the base's version.
 
 ### Decisions on the intent's open questions
 
-- **Always High:** CI and git hooks, skill evals (`evals/`, `skill-evals/`), agent settings, agents, skills, workflows, hooks and `CLAUDE.md`, everything in `gates/` (including these rules and the assessor), `CODEOWNERS`, `package.json` scripts, the test and type-check config, evals and graders, the lab's stand-ins and trainer scripts, the webhook signature check.
-- **Deleted or disabled tests** (`.skip`, `.only`, `.todo`, `xit`) count as touching a guardrail: High.
+- **Always High:** CI and git hooks, agent settings, agents, skills, workflows, hooks, plugin manifests and `CLAUDE.md` (also under `lab/`), everything in `gates/` (including these rules and the assessor), `CODEOWNERS`, `package.json` scripts, the test and type-check config, evals and graders (`evals/`, `skill-evals/`, `lab/**/*evals*/`), the lab's stand-ins and trainer scripts, the test environment (`src/lab-environment.ts`, `src/lab-interfaces.ts`), the webhook signature check.
+- **Weakened tests** count as touching a guardrail, so High: a deleted test file or one renamed out of the suite, a disabled test (`.skip`, `.only`, `.todo`, `.skipIf`, `.runIf`, `.fails`, `xit`, chained forms like `it.concurrent.skip`), or more test cases or assertions removed than added.
 - **Medium:** vendor calls, queue, retries and scheduling, routing between accounts and audiences, logging and alerts, new personal data fields, `Date.now`/timers in `src/`, `docs/vendors/`, dependencies.
-- **Low:** docs, intents, tickets, ops evidence, added or changed tests, scenarios.
+- **Low:** docs, intents, tickets, ops evidence, module READMEs, test files that add or change tests without removing any, scenarios. Test helpers that aren't `*.test.ts` files are left for the model to judge.
 - **CODEOWNERS:** the repo has none; adding one rates High. This change doesn't create one.
 - **Tiers only go up.** Review doesn't lower them here; a human reviewer can still decide a High branch is fine to merge.
 

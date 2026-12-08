@@ -39,7 +39,8 @@ export function readAtCommit(cwd: string, commit: string, path: string): string 
 }
 
 function changedLines(cwd: string, from: string, to: string, paths: string[]): { added: string[]; removed: string[] } {
-  const diff = git(cwd, ["diff", "--no-color", "--no-ext-diff", "--unified=0", "-M", from, to, "--", ...paths]);
+  // Paths are literal names, not pathspecs: a file called src/[id].ts must not pull in src/i.ts.
+  const diff = git(cwd, ["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--unified=0", "-M", from, to, "--", ...paths]);
   const added: string[] = [];
   const removed: string[] = [];
   // Headers (diff --git, index, ---, +++) come before each file's first hunk;
@@ -76,7 +77,7 @@ export function listChanges(cwd: string, from: string, to: string): FileChange[]
     }
     const { added, removed } = changedLines(cwd, from, to, [change.path, ...(change.oldPath ? [change.oldPath] : [])]);
     const full: FileChange = { ...change, addedLines: added, removedLines: removed };
-    if (change.path.endsWith(".json")) {
+    if (change.path.endsWith(".json") || change.oldPath?.endsWith(".json")) {
       full.before = readAtCommit(cwd, from, change.oldPath ?? change.path);
       full.after = readAtCommit(cwd, to, change.path);
     }

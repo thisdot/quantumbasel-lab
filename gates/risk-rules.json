@@ -16,7 +16,7 @@
     {
       "id": "guardrail-agent-settings",
       "tier": "High",
-      "reason": "Changes what agents are allowed to do or how they behave (settings, hooks, agents, skills, workflows, plugin manifest, CLAUDE.md).",
+      "reason": "Changes what agents are allowed to do or how they behave (settings, hooks, agents, skills, workflows, plugin manifests, CLAUDE.md).",
       "paths": [
         ".claude/settings*.json",
         ".claude/agents/**",
@@ -25,7 +25,10 @@
         ".claude/hooks/**",
         ".claude/commands/**",
         ".claude-plugin/**",
-        "**/CLAUDE.md"
+        "**/CLAUDE.md",
+        "**/.claude/**",
+        "lab/**/skills/**",
+        "lab/**/.claude-plugin/**"
       ]
     },
     {
@@ -88,8 +91,8 @@
       "paths": [
         "evals/**",
         "skill-evals/**",
-        "lab/**/evals/**",
-        "lab/**/graders/**"
+        "lab/**/*evals*/**",
+        "**/graders/**"
       ]
     },
     {
@@ -105,14 +108,40 @@
     {
       "id": "disabled-test",
       "tier": "High",
-      "reason": "Skips, focuses or empties out tests (.skip, .only, .todo, xit, xdescribe).",
+      "reason": "Skips, focuses or conditionally disables tests (.skip, .only, .todo, .skipIf, .runIf, .fails, xit, xdescribe).",
       "paths": [
         "test/**",
         "**/*.test.ts"
       ],
       "lines": {
-        "pattern": "\\b(it|test|describe)\\.(skip|only|todo)\\b|\\bx(it|describe|test)\\(",
+        "pattern": "\\b(it|test|describe|suite|bench)(\\.\\w+)*\\.(skip|only|todo|skipIf|runIf|fails)\\b|\\bx(it|describe|test)\\(",
         "side": "added"
+      }
+    },
+    {
+      "id": "removed-test-cases",
+      "tier": "High",
+      "reason": "Removes more test cases than it adds, which removes proof.",
+      "paths": [
+        "test/**",
+        "**/*.test.ts"
+      ],
+      "lines": {
+        "pattern": "^\\s*(it|test|describe|suite)(\\.\\w+)*\\s*\\(",
+        "side": "net-removed"
+      }
+    },
+    {
+      "id": "removed-assertions",
+      "tier": "High",
+      "reason": "Removes more assertions than it adds, which weakens tests.",
+      "paths": [
+        "test/**",
+        "**/*.test.ts"
+      ],
+      "lines": {
+        "pattern": "\\b(expect|assert)(\\.\\w+)*\\s*\\(",
+        "side": "net-removed"
       }
     },
     {
@@ -121,6 +150,15 @@
       "reason": "Changes how incoming Stripe webhooks are verified.",
       "paths": [
         "src/webhooks/signature.ts"
+      ]
+    },
+    {
+      "id": "test-environment",
+      "tier": "High",
+      "reason": "Changes the stand-in environment every integration test runs against, so it can make tests pass without proving anything.",
+      "paths": [
+        "src/lab-environment.ts",
+        "src/lab-interfaces.ts"
       ]
     },
     {
@@ -170,19 +208,21 @@
         "src/**"
       ],
       "lines": {
-        "pattern": "\\b429\\b|retry|Retry-After|backoff|rate.?limit",
+        "pattern": "\\b429\\b|retr(y|ies)|backoff|rate.?limit",
+        "flags": "i",
         "side": "either"
       }
     },
     {
       "id": "personal-data-lines",
       "tier": "Medium",
-      "reason": "Adds lines that handle more personal data (phone, address, birthday, IP, consent).",
+      "reason": "Adds lines that handle personal data (phone, address, birthday, IP, consent).",
       "paths": [
         "src/**"
       ],
       "lines": {
-        "pattern": "\\b(phone|PHONE|address|ADDRESS|birthday|BIRTHDAY|ip_address|consent)\\b",
+        "pattern": "phone|address|birthday|date.?of.?birth|\\bip\\b|consent",
+        "flags": "i",
         "side": "added"
       }
     },
@@ -242,15 +282,14 @@
         "tickets/**",
         "ops/**",
         "README.md",
-        "lab/**/*.md"
+        "lab/*/README.md"
       ]
     },
     {
       "id": "tests-added-or-changed",
       "tier": "Low",
-      "reason": "Adds or changes tests.",
+      "reason": "Adds or changes test files without removing test cases or assertions.",
       "paths": [
-        "test/**",
         "**/*.test.ts"
       ]
     },
@@ -260,9 +299,7 @@
       "reason": "Changes the scenario runner or scenarios, which are not part of the running app.",
       "paths": [
         "src/scenarios/**",
-        "src/cli.ts",
-        "src/lab-environment.ts",
-        "src/lab-interfaces.ts"
+        "src/cli.ts"
       ]
     }
   ],

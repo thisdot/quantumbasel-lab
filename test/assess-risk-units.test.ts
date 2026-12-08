@@ -22,6 +22,7 @@ import {
   rateChanges,
   ruleFires,
   sortReasons,
+  byCodePoint,
   tierRank,
   type FileChange,
   type Rule,
@@ -108,6 +109,33 @@ describe("when a rule fires", () => {
     const r = rule({ lines: side ? { pattern: "needle", side } : { pattern: "needle" } });
     expect(ruleFires(r, change("x", { addedLines: [...addedLines], removedLines: [...removedLines] }))).toBe(expected);
   });
+  it("counts a rename into a rule's paths as added and out of them as deleted", () => {
+    expect(ruleFires(rule({ paths: ["test/**"], when: "added" }), change("test/a.test.ts", { status: "R", oldPath: "old/a.test.ts" }))).toBe(true);
+    expect(ruleFires(rule({ paths: ["test/**"], when: "added" }), change("test/b.test.ts", { status: "R", oldPath: "test/a.test.ts" }))).toBe(false);
+    expect(ruleFires(rule({ paths: ["test/**"], when: "deleted" }), change("old/a.test.ts", { status: "R", oldPath: "test/a.test.ts" }))).toBe(true);
+    expect(ruleFires(rule({ paths: ["test/**"], when: "deleted" }), change("test/b.test.ts", { status: "R", oldPath: "test/a.test.ts" }))).toBe(false);
+  });
+  it.each([
+    [["x"], ["x"], false],
+    [[], ["x"], true],
+    [["x"], ["x", "x"], true],
+    [["x", "x"], ["x"], false],
+    [["y"], ["y"], false],
+  ] as const)("net-removed with added %j and removed %j: %s", (addedLines, removedLines, expected) => {
+    const r = rule({ lines: { pattern: "x", side: "net-removed" } });
+    expect(ruleFires(r, change("f", { addedLines: [...addedLines], removedLines: [...removedLines] }))).toBe(expected);
+  });
+  it("applies a rule's regex flags", () => {
+    expect(ruleFires(rule({ lines: { pattern: "retry" } }), change("f", { addedLines: ["maxRetry"] }))).toBe(false);
+    expect(ruleFires(rule({ lines: { pattern: "retry", flags: "i" } }), change("f", { addedLines: ["maxRetry"] }))).toBe(true);
+  });
+  it("fires on a jsonKey when the file is renamed out of or into the rule's paths", () => {
+    const r = rule({ paths: ["package.json"], jsonKey: "scripts" });
+    const text = JSON.stringify({ scripts: { ci: "bash ci/run.sh" } });
+    expect(ruleFires(r, change("package.json.bak", { status: "R", oldPath: "package.json", before: text, after: text }))).toBe(true);
+    expect(ruleFires(r, change("package.json", { status: "R", oldPath: "other.json", before: text, after: text }))).toBe(true);
+    expect(ruleFires(r, change("package.json", { status: "R", oldPath: "package.json", before: text, after: text }))).toBe(false);
+  });
   it("fires on a jsonKey only if that key differs", () => {
     const r = rule({ jsonKey: "scripts" });
     const a = JSON.stringify({ scripts: { a: "1" }, name: "x" });
@@ -154,6 +182,11 @@ describe("rating changes", () => {
       ["b", "Low", ["low"]],
     ]);
   });
+  it("sorts by code point, not locale, so output is the same everywhere", () => {
+    const rating = rateChanges(rulesOf(rule({ paths: ["**"] })), [change("src/sync-a.ts"), change("src/Sync.ts"), change("src/_x.ts"), change("src/é.ts")]);
+    expect(rating.files.map((f) => f.path)).toEqual(["src/Sync.ts", "src/_x.ts", "src/sync-a.ts", "src/é.ts"]);
+    expect(byCodePoint("a", "a")).toBe(0);
+  });
   it("sorts reasons by tier, then rule id", () => {
     const r = (rule: string, tier: "Low" | "Medium" | "High") => ({ source: "rule" as const, rule, tier, reason: "", files: [] });
     expect(sortReasons([r("b", "Low"), r("a", "Low"), r("c", "High"), r("d", "Medium")]).map((x) => x.rule)).toEqual(["c", "d", "a", "b"]);
@@ -179,8 +212,10 @@ describe("rules file checks", () => {
     [JSON.stringify({ version: 1, rules: [{ ...ok, paths: [1] }] }), /paths must be a non-empty list/],
     [JSON.stringify({ version: 1, rules: [{ ...ok, when: "renamed" }] }), /when must be changed, added or deleted/],
     [JSON.stringify({ version: 1, rules: [{ ...ok, lines: { pattern: "(" } }] }), /not a valid regular expression/],
-    [JSON.stringify({ version: 1, rules: [{ ...ok, lines: { pattern: "x", side: "both" } }] }), /lines.side must be added, removed or either/],
+    [JSON.stringify({ version: 1, rules: [{ ...ok, lines: { pattern: "x", side: "both" } }] }), /lines.side must be added, removed, either or net-removed/],
     [JSON.stringify({ version: 1, rules: [{ ...ok, jsonKey: 1 }] }), /jsonKey must be a string/],
+    [JSON.stringify({ version: 1, rules: [{ ...ok, lines: { pattern: "x", flags: "g" } }] }), /lines.flags may only use i, m, s and u/],
+    [JSON.stringify({ version: 1, rules: [{ ...ok, lines: { pattern: "x", flags: 1 } }] }), /lines.flags may only use/],
     [JSON.stringify({ version: 1, rules: [ok], judgmentGuidance: "be careful" }), /judgmentGuidance must be a list of strings/],
     [JSON.stringify({ version: 1, rules: [ok], judgmentGuidance: [1] }), /judgmentGuidance must be a list of strings/],
   ])("rejects %s", (text, error) => {
@@ -279,6 +314,26 @@ describe("reading changes from git", () => {
     expect(byPath["p.json"]).toMatchObject({ before: '{"scripts":{}}\n', after: '{"scripts":{"x":"y"}}\n' });
     expect(byPath["keep.ts"]?.before).toBeUndefined();
     expect(byPath["with space.md"]).toMatchObject({ status: "A" });
+  });
+
+  it("treats file names as literal paths, not patterns", () => {
+    const dir = newRepo({ "src/[id].ts": "a\n", "src/i.ts": "a\n" });
+    write(dir, "src/[id].ts", "b\n");
+    write(dir, "src/i.ts", "Date.now();\n");
+    commitAll(dir);
+    const byPath = Object.fromEntries(listChanges(dir, "main", "HEAD").map((c) => [c.path, c]));
+    expect(byPath["src/[id].ts"]?.addedLines).toEqual(["b"]);
+    expect(byPath["src/i.ts"]?.addedLines).toEqual(["Date.now();"]);
+  });
+
+  it("reads both sides of a JSON file renamed to another name", () => {
+    const dir = newRepo({ "package.json": '{"scripts":{"ci":"x"},"name":"a","description":"long enough to keep the rename detected"}\n' });
+    git(dir, "mv", "package.json", "package.json.bak");
+    commitAll(dir);
+    const [c] = listChanges(dir, "main", "HEAD");
+    expect(c).toMatchObject({ status: "R", oldPath: "package.json", path: "package.json.bak" });
+    expect(c?.before).toContain('"ci":"x"');
+    expect(c?.after).toContain('"ci":"x"');
   });
 
   it("keeps lines that look like diff headers", () => {
@@ -391,6 +446,17 @@ describe("the assess command", () => {
     expect(JSON.parse(result.stdout)).toEqual({ schemaVersion: 1, status: "error", error: "can't read judgment file missing.json", branch: { ref: "HEAD" }, base: { ref: "main" } });
     expect(result.stderr).toBe("Could not rate HEAD: can't read judgment file missing.json\n");
     expect(readFileSync(join(dir, "out.json"), "utf8")).toBe(result.stdout);
+  });
+  it("exits 2, never 1, on an unexpected failure such as an unwritable --output", () => {
+    const dir = ratedRepo();
+    mkdirSync(join(dir, "var/assess"), { recursive: true });
+    const result = runCli(["--output", "var/assess"], dir);
+    expect(result.exitCode).toBe(EXIT.couldNotRate);
+    expect(JSON.parse(result.stdout)).toMatchObject({ schemaVersion: 1, status: "error", error: expect.stringMatching(/^unexpected failure: .*EISDIR/) });
+    expect(result.stderr).toMatch(/^Could not rate: /);
+  });
+  it("exits 2 when the folder is not a git repository", () => {
+    expect(runCli(["--branch", "x"], "/nonexistent-dir-for-assess-test").exitCode).toBe(EXIT.couldNotRate);
   });
   it("runs as npm run assess, with the same exit codes", () => {
     const dir = ratedRepo();

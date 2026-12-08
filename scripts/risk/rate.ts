@@ -27,8 +27,11 @@ export interface Rule {
   paths: string[];
   /** Only fire for files with this change. Default: any change. */
   when?: "changed" | "added" | "deleted";
-  /** Only fire if a changed line matches this regular expression. */
-  lines?: { pattern: string; side?: "added" | "removed" | "either" };
+  /**
+   * Only fire if a changed line matches this regular expression (with optional flags, such as "i").
+   * side "net-removed" fires only when more removed lines match than added lines.
+   */
+  lines?: { pattern: string; flags?: string; side?: "added" | "removed" | "either" | "net-removed" };
   /** Only fire if this top-level key of a JSON file differs between the two sides. */
   jsonKey?: string;
 }
@@ -108,13 +111,16 @@ export function parseRules(text: string): RiskRules {
       throw new RulesError(`${where}: when must be changed, added or deleted`);
     }
     if (rule.lines !== undefined) {
+      if (rule.lines.flags !== undefined && (typeof rule.lines.flags !== "string" || !/^[imsu]*$/.test(rule.lines.flags))) {
+        throw new RulesError(`${where}: lines.flags may only use i, m, s and u`);
+      }
       try {
-        new RegExp(rule.lines.pattern);
+        new RegExp(rule.lines.pattern, rule.lines.flags);
       } catch {
         throw new RulesError(`${where}: lines.pattern is not a valid regular expression`);
       }
-      if (rule.lines.side !== undefined && !["added", "removed", "either"].includes(rule.lines.side)) {
-        throw new RulesError(`${where}: lines.side must be added, removed or either`);
+      if (rule.lines.side !== undefined && !["added", "removed", "either", "net-removed"].includes(rule.lines.side)) {
+        throw new RulesError(`${where}: lines.side must be added, removed, either or net-removed`);
       }
     }
     if (rule.jsonKey !== undefined && typeof rule.jsonKey !== "string") {
@@ -170,22 +176,30 @@ function jsonKeyValue(text: string | undefined, key: string): string | undefined
 }
 
 export function ruleFires(rule: Rule, change: FileChange): boolean {
-  const paths = [change.path, change.oldPath].filter((p): p is string => !!p);
-  if (!paths.some((p) => matchesAny(p, rule.paths))) return false;
+  const matchesNew = matchesAny(change.path, rule.paths);
+  const matchesOld = change.oldPath !== undefined && matchesAny(change.oldPath, rule.paths);
+  if (!matchesNew && !matchesOld) return false;
+  // A rename out of a rule's paths removes the file from them, so it counts as a deletion there;
+  // a rename into them counts as an addition.
+  const movedOut = change.status === "R" && matchesOld && !matchesNew;
+  const movedIn = change.status === "R" && matchesNew && !matchesOld;
   const when = rule.when ?? "changed";
-  if (when === "added" && change.status !== "A") return false;
-  if (when === "deleted" && change.status !== "D") return false;
+  if (when === "added" && change.status !== "A" && !movedIn) return false;
+  if (when === "deleted" && change.status !== "D" && !movedOut) return false;
   if (rule.lines) {
-    const pattern = new RegExp(rule.lines.pattern);
+    const pattern = new RegExp(rule.lines.pattern, rule.lines.flags);
     const side = rule.lines.side ?? "either";
-    const lines = [
-      ...(side !== "removed" ? change.addedLines : []),
-      ...(side !== "added" ? change.removedLines : []),
-    ];
-    if (!lines.some((l) => pattern.test(l))) return false;
+    const added = change.addedLines.filter((l) => pattern.test(l)).length;
+    const removed = change.removedLines.filter((l) => pattern.test(l)).length;
+    const hit =
+      side === "added" ? added > 0 : side === "removed" ? removed > 0 : side === "net-removed" ? removed > added : added + removed > 0;
+    if (!hit) return false;
   }
   if (rule.jsonKey !== undefined) {
-    if (jsonKeyValue(change.before, rule.jsonKey) === jsonKeyValue(change.after, rule.jsonKey)) return false;
+    // Compare what the rule's paths hold on each side: a file moved out of them is gone, one moved in is new.
+    const before = movedIn ? undefined : change.before;
+    const after = movedOut ? undefined : change.after;
+    if (jsonKeyValue(before, rule.jsonKey) === jsonKeyValue(after, rule.jsonKey)) return false;
   }
   return true;
 }
@@ -194,7 +208,7 @@ export function ruleFires(rule: Rule, change: FileChange): boolean {
 export function rateChanges(rules: RiskRules, changes: FileChange[]): RuleRating {
   const files: FileRating[] = [];
   const byRule = new Map<string, Reason>();
-  for (const change of [...changes].sort((a, b) => a.path.localeCompare(b.path))) {
+  for (const change of [...changes].sort((a, b) => byCodePoint(a.path, b.path))) {
     const fired = rules.rules.filter((r) => ruleFires(r, change));
     for (const rule of fired) {
       const reason = byRule.get(rule.id) ?? { source: "rule", rule: rule.id, tier: rule.tier, reason: rule.reason, files: [] };
@@ -220,7 +234,12 @@ export function rateChanges(rules: RiskRules, changes: FileChange[]): RuleRating
 
 /** Highest tier first, then rule id, so output order is stable. */
 export function sortReasons(reasons: Reason[]): Reason[] {
-  return [...reasons].sort((a, b) => tierRank(b.tier) - tierRank(a.tier) || a.rule.localeCompare(b.rule));
+  return [...reasons].sort((a, b) => tierRank(b.tier) - tierRank(a.tier) || byCodePoint(a.rule, b.rule));
+}
+
+/** Plain code-point order, so output is the same on every machine and locale. */
+export function byCodePoint(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 export interface Judgment {
@@ -282,7 +301,7 @@ export function applyJudgment(rating: RuleRating, judgment: Judgment | undefined
     rule: "model",
     tier: r.tier,
     reason: r.reason,
-    files: [...r.files].sort(),
+    files: [...r.files].sort(byCodePoint),
   }));
   const reasons = sortReasons([...rating.reasons, ...modelReasons]);
   return { tier: maxTier(rating.ruleTier, ...files.map((f) => f.tier)), reasons, files };
