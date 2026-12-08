@@ -57,6 +57,9 @@ export function readRisk(path: string | undefined): Risk {
 
 export function normaliseRisk(data: unknown, source: string): Risk {
   const root = asRecord(data);
+  if (root?.schemaVersion !== undefined && root.schemaVersion !== 1) {
+    return { state: "unreadable", source, error: `unknown assessment schema version ${JSON.stringify(root.schemaVersion)} (this reads version 1)` };
+  }
   if (root?.status === "error") return { state: "unreadable", source, error: `the assessment could not rate the branch: ${String(root.error ?? "no reason given")}` };
   const holder = asRecord(root?.risk) ?? asRecord(root?.assessment) ?? root;
   const rawTier = firstString(holder, ["tier", "risk", "level", "rating"]);

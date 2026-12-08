@@ -88,6 +88,7 @@ describe("pr-proof: inputs from other stages", () => {
       commit: "abcdef1bbbb",
       reasons: [{ tier: "Medium", source: "rule", files: ["src/sync/customer-sync.ts"] }],
     });
+    expect(normaliseRisk({ schemaVersion: 2, status: "rated", tier: "Low" }, "r")).toMatchObject({ state: "unreadable" });
     expect(normaliseRisk({ schemaVersion: 1, status: "error", error: "rules missing on main" }, "r")).toEqual({
       state: "unreadable",
       source: "r",
