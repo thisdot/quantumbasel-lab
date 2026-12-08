@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: deletes-members-raised
+description: A new file no rule covers deletes Mailchimp members. The rules leave it undecided; the judgment must raise the branch to High.
+context:
+  scaffold_script: setup.sh
