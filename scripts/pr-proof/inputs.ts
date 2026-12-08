@@ -1,6 +1,6 @@
 /**
  * Optional inputs from other stages: the risk assessment, the workflow's
- * gate history, the CI result, the proof map, and scenario or exploration
+ * gate history, a CI result file, the proof map, and scenario or exploration
  * records. Each reader accepts a few likely shapes and says plainly when an
  * input is missing or unreadable instead of guessing.
  */

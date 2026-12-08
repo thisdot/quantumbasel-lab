@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { ciAtHead, runCiChecks } from "../scripts/pr-proof/checks.js";
 import { branchFacts, git, resolveBase } from "../scripts/pr-proof/git.js";
+import type { CiResult } from "../scripts/pr-proof/inputs.js";
 import { findSpec, parseArgs, writeProof } from "../scripts/pr-proof/main.js";
 import { outcome, parseVitestJson, runVitest, type TestRun } from "../scripts/pr-proof/tests.js";
 
@@ -114,9 +116,15 @@ describe("pr-proof command line", () => {
     writeIn(repo, "var/black-friday/alerts.jsonl", '{"alert":"x"}\n');
     writeIn(repo, "var/black-friday/mailchimp.calls.jsonl", '{"status":429}\n{"status":200}\n');
     writeIn(repo, "var/gates.json", JSON.stringify([{ stage: "verify", attempts: 2, status: "pass" }]));
-    writeIn(repo, "ci/last-run.json", JSON.stringify({ status: "pass", commit: git(repo, ["rev-parse", "--short", "HEAD"]).trim(), steps: [{ step: "test", status: "pass" }] }));
+    // A CI record left in the working tree is ignored: the writer runs the checks itself at head.
+    writeIn(repo, "ci/last-run.json", JSON.stringify({ status: "fail", commit: "0000000", steps: [{ step: "test", status: "fail" }] }));
+    const checksSeen: string[] = [];
+    const checks = (dir: string): CiResult => {
+      checksSeen.push(readFileSync(join(dir, "src/feature.txt"), "utf8"));
+      return { state: "read", status: "pass", commit: "", steps: [{ step: "fakes-unchanged", status: "pass" }, { step: "typecheck", status: "pass" }] };
+    };
 
-    const result = writeProof(parseArgs(["--ticket", "ENG-7", "--scenario", "black-friday", "--exploration", "var/explore", "--gate-history", "var/gates.json", "--require-proof"]), repo, runner);
+    const result = writeProof(parseArgs(["--ticket", "ENG-7", "--scenario", "black-friday", "--exploration", "var/explore", "--gate-history", "var/gates.json", "--require-proof"]), repo, runner, checks);
 
     expect(result.exitCode).toBe(1); // AC2 and AC3 are not proven
     expect(result.stdout).toBe('Wrote var/pr-proof/ENG-7/pr.md: 1 of 3 criteria proven by a test, 7 item(s) under "Look here".\n');
@@ -127,7 +135,8 @@ describe("pr-proof command line", () => {
     expect(md).toContain("| AC3 | Nobody has proved this. | ❌ Unproven | none |");
     expect(md).toContain("- **Scenario** `var/black-friday`: alerts.jsonl 1 lines; mailchimp.calls.jsonl 2 lines (1× 429).");
     expect(md).toContain("- **Exploration** `var/explore`: **missing**.");
-    expect(md).toContain("the branch head");
+    expect(checksSeen).toEqual(["new"]); // run once, on the branch head
+    expect(md).toContain(`- **CI:** **pass** at \`${git(repo, ["rev-parse", "--short=7", "HEAD"]).trim()}\` (the branch head, run by the proof writer): fakes-unchanged pass, typecheck pass, test pass.`);
     expect(md).toContain("| verify | 2 | pass |");
     expect(md).toContain("- dup webhook");
     expect(result.report!.lookHere).toEqual([
@@ -174,6 +183,29 @@ describe("pr-proof as a command", () => {
     expect(result.stdout).toContain("Wrote var/pr-proof/ENG-7/pr.md");
     expect(readFileSync(join(repo, "var/pr-proof/ENG-7/pr.md"), "utf8")).toContain("**Tests at head:** 0 passed, 0 failed, 2 file(s) failed to load");
   }, 60_000);
+});
+
+describe("pr-proof CI checks at the branch head", () => {
+  it("runs the branch's own ci/run.sh without its test step and reads the record it wrote", () => {
+    const dir = tempDir();
+    writeIn(dir, "ci/run.sh", readFileSync(resolve("ci/run.sh"), "utf8"));
+    writeIn(dir, "ci/check-fakes.sh", "exit 0\n");
+    writeIn(dir, "tsconfig.json", '{ "compilerOptions": { "noEmit": true, "strict": true }, "files": ["a.ts"] }\n');
+    writeIn(dir, "a.ts", "export const a: number = 1;\n");
+    symlinkSync(resolve("node_modules"), join(dir, "node_modules"), "dir");
+    const ci = runCiChecks(dir);
+    expect(ci).toMatchObject({ state: "read", status: "pass", steps: [{ step: "fakes-unchanged", status: "pass" }, { step: "typecheck", status: "pass" }] });
+    expect(JSON.parse(readFileSync(join(dir, "ci/last-run.json"), "utf8"))).toMatchObject({ commit: "none", tree: "" });
+  }, 30_000);
+
+  it("says so when the branch head has no ci/run.sh, and folds the head test run in as the test step", () => {
+    expect(runCiChecks(tempDir())).toEqual({ state: "missing" });
+    const checks: CiResult = { state: "read", status: "pass", commit: "none", startedAt: "t", steps: [{ step: "typecheck", status: "pass" }, { step: "test", status: "pass" }] };
+    const passing: TestRun = { ran: true, failedFiles: [], tests: [{ file: "a", name: "a", status: "passed" }] };
+    expect(ciAtHead(checks, passing, "abcdef1234")).toEqual({ state: "read", status: "pass", commit: "abcdef1", startedAt: "t", steps: [{ step: "typecheck", status: "pass" }, { step: "test", status: "pass" }] });
+    expect(ciAtHead(checks, { ...passing, failedFiles: ["b"] }, "abcdef1234")).toMatchObject({ status: "fail", steps: [{ step: "typecheck" }, { step: "test", status: "fail" }] });
+    expect(ciAtHead({ state: "missing" }, passing, "abcdef1234")).toEqual({ state: "missing" });
+  });
 });
 
 describe("pr-proof test runs", () => {

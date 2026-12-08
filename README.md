@@ -26,7 +26,7 @@ A small Stripe app that keeps merchants' **Mailchimp** audiences in step with th
 npm test                          # the test suite
 npm run scenario list             # realistic runs you can replay
 npm run scenario black-friday     # writes logs, Mailchimp calls and alerts to var/black-friday/
-npm run ci                        # the checks git hooks run on every commit and push; result in ci/last-run.json
+npm run ci                        # the checks the pre-push hook runs; result in ci/last-run.json
 ```
 
 | Where | What |
@@ -41,7 +41,7 @@ npm run ci                        # the checks git hooks run on every commit and
 | `fakes/` | The stand-ins for Stripe and Mailchimp. Not part of the app: don't read or change it. |
 | `trainer/` | The trainers' material, including what they check your build against. Please don't open it: the exercises only work if you find the rules yourself. |
 
-There's no CI server. `npm install` sets up git hooks that run `npm run ci` (fakes unchanged, typecheck, tests) before every commit and push.
+There's no CI server. `npm install` sets up git hooks: before every commit, a quick check that `fakes/` is unchanged; before every push, `npm run ci` (fakes unchanged, typecheck, tests).
 
 ## Commands
 
@@ -53,7 +53,7 @@ Every command is `npm run <name>`. Tickets can be written as `ENG-118` or `eng-1
 | --- | --- | --- |
 | `npm run preflight` | Checks your machine is ready (`npm run preflight skip-eval` for a quick rerun) | Setup |
 | `npm test` | The app's tests | Any |
-| `npm run ci` | The checks every commit and push must pass | Any |
+| `npm run ci` | The checks every push must pass | Any |
 | `npm run scenario <name>` | Replays a realistic run into `var/<name>/` (`npm run scenario list` shows them) | Any |
 | `npm run hidden-tests <ticket>` | Checks your build against the trainers' hidden tests. Run it yourself (`!` or your own terminal); your agent can't | 1 |
 | `npm run unlock module-2` | Hands out module 2's three new requirements when the trainer says so. Run it yourself; your agent can't | 2 |

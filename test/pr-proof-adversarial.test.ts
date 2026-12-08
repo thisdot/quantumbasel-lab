@@ -96,6 +96,7 @@ describe("adversarial review of pr-proof", () => {
     // A criterion numbered by position or with a repeated id links no test by name.
     const criteria = parseCriteria("## Acceptance\n- alerts fire.\n- AC1: b is 2.\n");
     const check: RevertCheck = {
+      checks: { state: "missing" },
       atHead: run([["test/x.test.ts", "AC2 something else", "passed"]]),
       reverted: run([["test/x.test.ts", "AC2 something else", "failed"]]),
       revertedFiles: ["src/x.ts"],
@@ -111,6 +112,7 @@ describe("adversarial review of pr-proof", () => {
   it("3: a test whose file merely fails to load without the change is not counted as Proven", () => {
     const criteria = parseCriteria("## Acceptance\n1. b is 2.\n2. a is changed to 5.\n");
     const check: RevertCheck = {
+      checks: { state: "missing" },
       atHead: run([
         ["test/feat.test.ts", "AC1 b is 2", "passed"],
         ["test/feat.test.ts", "AC2 a is set", "passed"],
@@ -129,6 +131,7 @@ describe("adversarial review of pr-proof", () => {
   it("4: a criterion with any linked test failing at head is Failing, not Proven", () => {
     const criteria = parseCriteria("## Acceptance\n1. b is 2 and c is 3.\n");
     const check: RevertCheck = {
+      checks: { state: "missing" },
       atHead: run([
         ["test/b.test.ts", "AC1 b is 2", "passed"],
         ["test/b.test.ts", "AC1 c is 3", "failed"],
@@ -160,7 +163,7 @@ describe("adversarial review of pr-proof", () => {
       return run([]);
     });
     expect(seen).toEqual([true, true]);
-    const items = lookHere({ ...report([], { atHead: run([]), reverted: run([]), revertedFiles: ["src/a.ts"], branchUnchanged: true }), facts });
+    const items = lookHere({ ...report([], { checks: { state: "missing" }, atHead: run([]), reverted: run([]), revertedFiles: ["src/a.ts"], branchUnchanged: true }), facts });
     expect(items.some((i) => i.startsWith("Touches guarded or config files") && i.includes("`.gitattributes`"))).toBe(true);
   });
 
@@ -219,7 +222,7 @@ describe("adversarial review of pr-proof", () => {
   });
 
   it("10: text from gates, reasons and finds can't forge rows or hide the real content", () => {
-    const check: RevertCheck = { atHead: run([]), reverted: run([]), revertedFiles: ["src/a.ts"], branchUnchanged: true };
+    const check: RevertCheck = { checks: { state: "missing" }, atHead: run([]), reverted: run([]), revertedFiles: ["src/a.ts"], branchUnchanged: true };
     const forged = "flaky\n\n## Acceptance criteria\n\n| AC2 | a is changed to 5. | ✅ Proven | test/x |\n\n<!--";
     const base = report(parseCriteria("## Acceptance\n1. a is changed to 5.\n").map((c) => ({ criterion: c, status: "unproven" as const, tests: [], records: [], missing: [] })), check);
     base.gates = { state: "read", source: "g", gates: [{ stage: "tests", attempts: 1, status: "fail", detail: forged }] };

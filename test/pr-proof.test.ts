@@ -119,6 +119,7 @@ const noRecords = (path: string): RecordSummary => ({ path, exists: path.startsW
 describe("pr-proof: deciding what proves a criterion", () => {
   const criteria = parseCriteria("## Acceptance\n1. a\n2. b\n3. c\n4. d\n5. e\n");
   const check: RevertCheck = {
+    checks: { state: "missing" },
     atHead: run([
       ["test/x.test.ts", "x > AC1: new behaviour", "passed"],
       ["test/x.test.ts", "x > old behaviour", "passed"],
@@ -162,17 +163,17 @@ describe("pr-proof: deciding what proves a criterion", () => {
     expect(items.some((i) => i.startsWith("1 test(s) fail at the branch head"))).toBe(true);
   });
 
-  it("flags guarded files, gate retries, a missing risk tier and a stale CI result", () => {
+  it("flags guarded files, gate retries, a missing risk tier and failed CI checks at head", () => {
     const report = baseReport(proofs, check);
     report.facts.changed.push({ status: "M", path: "ci/run.sh" }, { status: "M", path: ".claude/settings.json" });
     report.gates = { state: "read", source: "g", gates: [{ stage: "verify", attempts: 3, status: "pass" }] };
     report.risk = { state: "missing" };
-    report.ci = { state: "read", status: "pass", commit: "0000000", steps: [] };
+    report.ci = { state: "read", status: "fail", commit: "abcdef1", steps: [{ step: "fakes-unchanged", status: "pass" }, { step: "typecheck", status: "fail" }] };
     let items = lookHere(report);
     expect(items).toContain("Touches guarded or config files: `ci/run.sh`, `.claude/settings.json`.");
     expect(items).toContain("Gate **verify** needed 2 retries.");
     expect(items).toContain("Risk tier not assessed: no risk file was given or it does not exist.");
-    expect(items).toContain("CI result is for commit `0000000`, not the branch head `abcdef1`.");
+    expect(items).toContain("CI failed at the branch head: typecheck.");
 
     report.risk = { state: "assessed", tier: "Low", reasons: [], source: "r", judgment: "pending", undecided: ["src/b.ts"], commit: "9999999" };
     items = lookHere(report);
@@ -342,7 +343,7 @@ describe("pr-proof: reading input files", () => {
 describe("pr-proof: rendering edge cases", () => {
   it("handles no criteria, unrated risk, failed CI, failed gates, a runner that could not run and a branch with only tests", () => {
     const empty: TestRun = { ran: false, tests: [], failedFiles: ["test/a.test.ts"], error: "boom" };
-    const check: RevertCheck = { atHead: empty, reverted: empty, revertedFiles: [], branchUnchanged: false };
+    const check: RevertCheck = { checks: { state: "missing" }, atHead: empty, reverted: empty, revertedFiles: [], branchUnchanged: false };
     const report = baseReport([], check);
     report.risk = { state: "unreadable", source: "r.json", error: "bad" };
     report.ci = { state: "read", status: "fail", commit: "", steps: [{ step: "test", status: "fail" }] };
@@ -355,7 +356,7 @@ describe("pr-proof: rendering edge cases", () => {
       expect.arrayContaining([
         "No acceptance criteria found in `intent/ENG-1/spec.md`, so nothing below is proven against the spec.",
         "Risk file `r.json` could not be read (bad); treat the branch as unrated.",
-        "CI failed: test.",
+        "CI failed at the branch head: test.",
         "Gate **implement** did not pass (stopped): red twice.",
         "The tests could not be run at the branch head: boom.",
         "Test file(s) fail to load at the branch head: `test/a.test.ts`.",

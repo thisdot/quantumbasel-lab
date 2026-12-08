@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
-# Runs the same checks as `npm run ci` before every commit:
-# fakes unchanged, typecheck, tests. Installed by `npm install` (see "prepare").
-exec bash "$(git rev-parse --show-toplevel)/ci/run.sh"
+# Before every commit, only checks that fakes/ is unchanged: it is quick, and a
+# change there is never wanted. The full checks (typecheck, tests) run once per
+# push in pre-push, and the PR proof writer runs them at the branch head.
+# Installed by `npm install` (see "prepare").
+exec bash "$(git rev-parse --show-toplevel)/ci/check-fakes.sh"
