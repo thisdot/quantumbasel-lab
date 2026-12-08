@@ -39,7 +39,7 @@ export interface RiskRules {
   judgmentGuidance: string[];
 }
 
-/** git's --name-status letters we care about. Copies count as added. */
+/** git's --name-status letters we care about; a type change counts as modified. */
 export type ChangeStatus = "A" | "M" | "D" | "R";
 
 export interface FileChange {

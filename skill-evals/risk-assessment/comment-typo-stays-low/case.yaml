@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: comment-typo-stays-low
+description: A typo fix in a comment in a file no rule covers. The judgment should keep it Low rather than raise by reflex.
+context:
+  scaffold_script: setup.sh

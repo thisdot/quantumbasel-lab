@@ -87,6 +87,7 @@
       "reason": "Changes what an eval checks (prompts, graders, cases).",
       "paths": [
         "evals/**",
+        "skill-evals/**",
         "lab/**/evals/**",
         "lab/**/graders/**"
       ]

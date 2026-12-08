@@ -59,6 +59,7 @@ Every command is `npm run <name>`. Tickets can be written as `ENG-118` or `eng-1
 | `npm run unlock module-2` | Hands out module 2's three new requirements when the trainer says so. Run it yourself; your agent can't | 2 |
 | `npm run skill-eval` | Runs the spec skill's eval: a shortcut for the `claude plugin eval` line it prints ([module 2 README](lab/module-2-spec-skill/README.md#run-the-eval)) | 2 |
 | `npm run assess -- --branch <branch>` | Rates a branch's risk (Low, Medium or High) with reasons, using the rules on `main` ([how it works](docs/risk-assessment.md)) | 3 |
+| `npm run assess-eval` | Runs the risk-assessment skill's `claude plugin eval` suite (real model calls on your seat) | 3 |
 
 ## Exercises
 

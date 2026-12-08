@@ -42,9 +42,14 @@ function changedLines(cwd: string, from: string, to: string, paths: string[]): {
   const diff = git(cwd, ["diff", "--no-color", "--no-ext-diff", "--unified=0", "-M", from, to, "--", ...paths]);
   const added: string[] = [];
   const removed: string[] = [];
+  // Headers (diff --git, index, ---, +++) come before each file's first hunk;
+  // only lines inside hunks are changes, so "+++ text" in a hunk is a real added line.
+  let inHunk = false;
   for (const line of diff.split("\n")) {
-    if (line.startsWith("+++") || line.startsWith("---")) continue;
-    if (line.startsWith("+")) added.push(line.slice(1));
+    if (line.startsWith("diff --git ")) inHunk = false;
+    else if (line.startsWith("@@")) inHunk = true;
+    else if (!inHunk) continue;
+    else if (line.startsWith("+")) added.push(line.slice(1));
     else if (line.startsWith("-")) removed.push(line.slice(1));
   }
   return { added, removed };
@@ -59,10 +64,11 @@ export function listChanges(cwd: string, from: string, to: string): FileChange[]
     const code = parts[i++]!;
     const letter = code[0];
     let change: Omit<FileChange, "addedLines" | "removedLines">;
-    if (letter === "R" || letter === "C") {
+    if (letter === "R") {
+      // -M asks for renames only (no copies), so R is the only two-path status.
       const oldPath = parts[i++]!;
       const path = parts[i++]!;
-      change = letter === "R" ? { path, oldPath, status: "R" } : { path, status: "A" };
+      change = { path, oldPath, status: "R" };
     } else {
       const path = parts[i++]!;
       const status: ChangeStatus = letter === "A" ? "A" : letter === "D" ? "D" : "M";

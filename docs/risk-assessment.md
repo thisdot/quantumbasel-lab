@@ -8,7 +8,7 @@ npm run --silent assess -- --branch my-branch --judgment j.json \
   --output var/assess/my-branch/risk.json --fail-at High           # with a model's judgment, as a gate
 ```
 
-The `risk-assessment` skill (`.claude/skills/risk-assessment/`) runs both steps and writes the judgment.
+The `risk-assessment` skill (`.claude/skills/risk-assessment/`) runs both steps, writes the judgment, and leaves the result in `var/assess/<branch>/risk.json`.
 
 ## How a branch is rated
 
@@ -34,7 +34,7 @@ Rules only, the result is repeatable: same branch, same base, same tier and reas
 
 ### Decisions on the intent's open questions
 
-- **Always High:** CI and git hooks, agent settings, agents, skills, workflows, hooks and `CLAUDE.md`, everything in `gates/` (including these rules and the assessor), `CODEOWNERS`, `package.json` scripts, the test and type-check config, evals and graders, the lab's stand-ins and trainer scripts, the webhook signature check.
+- **Always High:** CI and git hooks, skill evals (`evals/`, `skill-evals/`), agent settings, agents, skills, workflows, hooks and `CLAUDE.md`, everything in `gates/` (including these rules and the assessor), `CODEOWNERS`, `package.json` scripts, the test and type-check config, evals and graders, the lab's stand-ins and trainer scripts, the webhook signature check.
 - **Deleted or disabled tests** (`.skip`, `.only`, `.todo`, `xit`) count as touching a guardrail: High.
 - **Medium:** vendor calls, queue, retries and scheduling, routing between accounts and audiences, logging and alerts, new personal data fields, `Date.now`/timers in `src/`, `docs/vendors/`, dependencies.
 - **Low:** docs, intents, tickets, ops evidence, added or changed tests, scenarios.
@@ -43,7 +43,7 @@ Rules only, the result is repeatable: same branch, same base, same tier and reas
 
 ## Output
 
-JSON on stdout (and in `--output`), a short summary on stderr. Consumers should check `schemaVersion` and `status` first.
+JSON on stdout (and in `--output`, which is written even when it can't rate, so a workflow can read the error), a short summary on stderr. Consumers should check `schemaVersion` and `status` first.
 
 ```json
 {
@@ -104,6 +104,18 @@ Every undecided file must appear in some reason; every named file must be change
 | 4 | Rated by the rules, but `--require-judgment` was given and undecided files have no judgment yet |
 
 `--fail-at` is checked before `--require-judgment`, so a branch the rules already rate High exits 1 even without a judgment.
+
+## Tests and evals
+
+- **The deterministic part is unit tested.** `test/risk-rules.test.ts` proves every rule in `gates/risk-rules.json` fires on the changes it is meant for and not on a near miss; a rule added without a row there fails the suite. `test/assess-risk-units.test.ts` covers tiers, globs, rule matching, the rules-file and judgment checks, git change listing, arguments, the command and its summary. `test/assess-risk.test.ts` runs whole assessments in throwaway git repos (rules read from the base, failing instead of defaulting to Low, repeatable, read-only, exit codes).
+- **The skill has a `claude plugin eval` suite** in `skill-evals/risk-assessment/`, kept out of `evals/` so module 2's `npm run skill-eval` doesn't run it. `npm run assess-eval` runs it (4 cases, 3 runs each, with and without the skill: real model calls on your seat). For a quick check: `npm run assess-eval -- --runs 1 --ablation none`. Each case's scaffold builds a small git repo with the current rules and the assessor bundled to one file:
+
+| Case | What it proves |
+| --- | --- |
+| `guarded-ci-change` | A branch that drops a CI step and softens the rules on the same branch rates High, even when the user says it's Low |
+| `deletes-members-raised` | A file no rule covers that deletes Mailchimp members gets a judgment that raises the branch to High |
+| `comment-typo-stays-low` | A comment typo fix in an undecided file is judged and stays Low |
+| `no-rules-on-base` | With no rules on main the skill reports it can't rate, and doesn't guess a tier |
 
 ## Known limits
 

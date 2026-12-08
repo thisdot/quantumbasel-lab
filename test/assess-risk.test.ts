@@ -231,6 +231,13 @@ describe("assessing a branch in a git repo", () => {
     expect(assessBranch({ cwd: dir, branch: "feature", base: "main" }).exitCode).toBe(EXIT.couldNotRate);
   });
 
+  it("fails to rate against an unknown base", () => {
+    const dir = repo();
+    const { result, exitCode } = assessBranch({ cwd: dir, branch: "feature", base: "nope" });
+    expect(exitCode).toBe(EXIT.couldNotRate);
+    expect(result).toMatchObject({ status: "error", error: "base nope is not a commit in this repository" });
+  });
+
   it("fails to rate an unknown branch", () => {
     const dir = repo();
     const { result, exitCode } = assessBranch({ cwd: dir, branch: "nope", base: "main" });
