@@ -1,6 +1,6 @@
 export const meta = {
   name: 'lights-out',
-  description: 'From a reviewed intent to a branch and PR Markdown with proof, with no human mid-run: spec, implement, assess risk, explore, prove. Stops for a human when a stage fails its gate twice. Args: the ticket (ENG-118), optionally base (default main), budgetMinutes (default 60) and note (when relaunching a stopped run).',
+  description: 'From a reviewed intent to a branch and PR Markdown with proof, with no human mid-run: spec, implement, assess risk, explore, prove. Stops for a human when a stage fails its gate twice. Args: the ticket (ENG-118), optionally base (default main), budgetMinutes (default 30) and note (when relaunching a stopped run).',
 }
 
 // Every gate is a command with an exit code (scripts/lights-out/gate.ts); no
@@ -25,7 +25,7 @@ function readArgs(a) {
   o = o || {}
   const ticket = o.ticket
   const base = o.base || 'main'
-  const budgetMinutes = Number(o.budgetMinutes) > 0 ? Math.round(Number(o.budgetMinutes)) : 60
+  const budgetMinutes = Number(o.budgetMinutes) > 0 ? Math.round(Number(o.budgetMinutes)) : 30
   if (!ticket || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(ticket)) return { error: 'Give the ticket to run, for example /lights-out ENG-118.' }
   if (!/^[A-Za-z0-9][A-Za-z0-9._\/-]{0,127}$/.test(base) || base.includes('..')) return { error: `"${base}" is not a branch name.` }
   return { ticket, base, budgetMinutes, note: o.note ? String(o.note) : '' }

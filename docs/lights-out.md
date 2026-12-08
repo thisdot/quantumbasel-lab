@@ -27,7 +27,7 @@ Every gate prints one line of JSON and exits 0 (pass), 1 (fail) or 2 (can't run)
 - **Tries:** each stage gets two tries, counted for the whole run (an implement rerun from a later stage counts too). The second failure stops the run. A failed precheck (the gate run before any work, to skip work already done) isn't counted.
 - **Stop report:** `var/lights-out/<ticket>/needs-human.md` lists each failed attempt, the problems agents reported, and the gates so far. The run's own result says the same.
 - **Problems:** every agent returns `problems`: a file that should exist but doesn't, a hook that blocked something it believed was in scope, a tool that failed or returned nothing. They go into the stop report and the final summary, so an environment problem isn't mistaken for a bad build.
-- **Time:** the budget is 60 minutes unless you pass `budget`. Each gate reports the minutes since prepare, and each agent's prompt says how much of the budget is used. The budget paces the agents; it doesn't stop the run.
+- **Time:** the budget is 30 minutes unless you pass `budgetMinutes`. Each gate reports the minutes since prepare, and each agent's prompt says how much of the budget is used. The budget paces the agents; it doesn't stop the run.
 - **Resume:** fix the cause, then in the same session ask Claude to relaunch the run with a note (`note: ...`). Saved results are reused up to the stop; the stopped stage gets two more tries, and only those see your note. A run stopped at prepare had nothing to save: start it again.
 
 ## What the run can't do
