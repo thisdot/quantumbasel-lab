@@ -67,3 +67,4 @@ Every command is `npm run <name>`. Tickets can be written as `ENG-118` or `eng-1
 | --- | --- |
 | 1. Specs | [`lab/module-1-specs`](lab/module-1-specs/README.md) |
 | 2. Skills: grow the spec skills, prove it with evals | [`lab/module-2-spec-skill`](lab/module-2-spec-skill/README.md) |
+| 3. Agent proof | [`lab/module-3-agent-proof`](lab/module-3-agent-proof/README.md) |
