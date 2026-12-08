@@ -30,7 +30,7 @@ async function runWorkflow(args: unknown, gates: GateFn, agents: Record<string, 
       const [, check, rest] = /gate -- (\S+) (.*)$/.exec(command)!;
       const attempt = Number(/--attempt (\d+)/.exec(rest!)![1]);
       const g = gates(check!, attempt, command);
-      return { exitCode: g.pass ? 0 : 1, stdout: `${JSON.stringify({ status: g.pass ? "pass" : "fail", failures: g.failures ?? [], facts: g.facts ?? {} })}\n` };
+      return { exitCode: g.pass ? 0 : 1, stdout: `${JSON.stringify({ check, status: g.pass ? "pass" : "fail", failures: g.failures ?? [], facts: g.facts ?? {} })}\n` };
     }
     return agents[opts.agentType]?.(prompt) ?? { summary: "done" };
   };
@@ -177,6 +177,47 @@ describe("lights-out workflow", () => {
     ]);
     expect(stop).toMatch(/^npm run -s gate -- stop --ticket ENG-1 --base main --attempt 1 --stage spec --problems [0-9a-f]+$/m);
     expect(result).toMatch(/Problems the agents reported:\n- spec #1: the guard blocked/);
+  });
+
+  it("asks the gate agent again when the gate didn't run, without counting a failure", async () => {
+    const source = SOURCE.replace(/^export const meta = /, "const meta = ");
+    const fn = new AsyncFunction("agent", "phase", "log", "args", source);
+    const labels: string[] = [];
+    let blocked = 0;
+    const result = (await fn(
+      async (prompt: string, o: { agentType: string; label: string }) => {
+        labels.push(o.label);
+        if (o.agentType !== "lights-out-gate") return { summary: "ok", problems: [], finds: [] };
+        const check = /gate -- (\S+)/.exec(prompt)![1];
+        // The guard blocks the first two asks for the spec gate (the agent added `; echo $?`).
+        if (check === "spec" && blocked < 2) return (blocked++, { exitCode: 2, stdout: "Run only the exact `npm run -s gate -- ...` command you were given" });
+        return { exitCode: 0, stdout: JSON.stringify({ check, status: "pass", failures: [], facts: check === "assess" ? { tier: "Low" } : {} }) };
+      },
+      () => {},
+      () => {},
+      "ENG-1",
+    )) as string;
+    expect(labels.filter((l) => l.startsWith("gate: spec"))).toEqual(["gate: spec #1", "gate: spec #1 (ask 2)", "gate: spec #1 (ask 3)"]);
+    expect(labels.filter((l) => l.startsWith("spec "))).toEqual(["spec #1"]);
+    expect(result).toMatch(/no retries/);
+  });
+
+  it("counts a gate that never ran as a failure after three asks, and says so in the problems", async () => {
+    const source = SOURCE.replace(/^export const meta = /, "const meta = ");
+    const fn = new AsyncFunction("agent", "phase", "log", "args", source);
+    const result = (await fn(
+      async (prompt: string, o: { agentType: string }) => {
+        if (o.agentType !== "lights-out-gate") return { summary: "ok", problems: [] };
+        const check = /gate -- (\S+)/.exec(prompt)![1];
+        if (check === "spec") return { exitCode: 2, stdout: "blocked" };
+        return { exitCode: 0, stdout: JSON.stringify({ check, status: "pass", failures: [], facts: {} }) };
+      },
+      () => {},
+      () => {},
+      "ENG-1",
+    )) as string;
+    expect(result).toMatch(/stopped at spec/);
+    expect(result).toMatch(/the gate agent didn't return the gate's output after 3 asks/);
   });
 
   it("refuses arguments that could reach a shell", async () => {

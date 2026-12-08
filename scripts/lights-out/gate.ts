@@ -539,7 +539,7 @@ function main(): number {
   try {
     o = parseArgs(process.argv.slice(2));
   } catch (error) {
-    process.stdout.write(`${JSON.stringify({ status: "error", failures: [(error as Error).message], facts: {} })}\n`);
+    process.stdout.write(`${JSON.stringify({ check: process.argv[2], status: "error", failures: [(error as Error).message], facts: {} })}\n`);
     return 2;
   }
   const r = runGate(o, process.cwd());

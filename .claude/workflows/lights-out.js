@@ -52,20 +52,31 @@ const gateRuns = {}
 const problems = []
 let elapsed = 0
 
+const GATE_RUN_TRIES = 3
+
 async function gate(check, extra = '') {
   const n = (gateRuns[check] = (gateRuns[check] || 0) + 1)
   const command = `npm run -s gate -- ${check} --ticket ${ticket} --base ${base} --attempt ${n}${extra}`
-  const r = await agent(`Run this command once and return its exit code and stdout exactly:\n\n${command}`, {
-    agentType: 'lights-out-gate',
-    schema: GATE_SCHEMA,
-    label: `gate: ${check} #${n}`,
-  })
-  let result
-  try {
-    result = JSON.parse(String(r && r.stdout).trim().split('\n').pop())
-  } catch (e) {
-    result = { status: 'error', failures: [`The gate's output could not be read: ${String(r && r.stdout).slice(0, 300)}`], facts: {} }
-    problems.push(`gate ${check} #${n}: its output could not be read`)
+  // If the gate agent didn't run the command (the guard blocked an added `; echo`, the
+  // output got mangled), the check never ran: ask again instead of counting a failure.
+  let result = null
+  let r = null
+  for (let k = 1; k <= GATE_RUN_TRIES && !result; k++) {
+    r = await agent(
+      `Run this command once with the Bash tool, exactly as written: add nothing before or after it (no echo, no pipes, no ;). The tool result shows the exit code. Return that exit code and the command's stdout exactly:\n\n${command}`,
+      { agentType: 'lights-out-gate', schema: GATE_SCHEMA, label: k === 1 ? `gate: ${check} #${n}` : `gate: ${check} #${n} (ask ${k})` },
+    )
+    try {
+      const parsed = JSON.parse(String(r && r.stdout).trim().split('\n').pop())
+      // Only the gate script's own line counts: it names the check it ran.
+      if (parsed && parsed.check === check && ['pass', 'fail', 'error'].includes(parsed.status)) result = parsed
+    } catch (e) {
+      // not the gate's output
+    }
+  }
+  if (!result) {
+    problems.push(`gate ${check} #${n}: the gate agent didn't return the gate's output after ${GATE_RUN_TRIES} asks (last: ${String(r && r.stdout).slice(0, 200)})`)
+    result = { status: 'error', failures: ['The gate could not be run, so the stage could not be checked (see the problems).'], facts: {} }
   }
   const facts = result.facts || {}
   if (typeof facts.elapsedMinutes === 'number') elapsed = facts.elapsedMinutes

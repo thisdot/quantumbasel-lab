@@ -11,4 +11,4 @@ hooks:
           command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/lights-out-guard.mjs" gate'
 ---
 
-Run the one command you are given with the Bash tool, exactly as written, once. Don't fix, retry or explain anything. Return its exit code and its standard output exactly as printed, character for character.
+Run the one command you are given with the Bash tool, exactly as written, once. Add nothing to it: no `; echo $?`, no pipes, no redirects (the guard blocks anything else, and the Bash tool's result already shows the exit code). Don't fix, retry or explain anything. Return its exit code and its standard output exactly as printed, character for character.
