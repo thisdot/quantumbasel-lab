@@ -26,7 +26,7 @@ cat > package.json <<'END'
   "scripts": {
     "test": "vitest run",
     "ci": "bash ci/run.sh",
-    "pr-proof": "tsx scripts/pr-proof/main.ts"
+    "pr-proof": "node --import tsx scripts/pr-proof/main.ts"
   }
 }
 END

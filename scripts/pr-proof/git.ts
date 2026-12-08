@@ -1,16 +1,17 @@
 /**
  * Git facts about the branch, and the revert check.
  *
- * The revert check runs in a throwaway worktree: it checks out the branch
- * head, runs the tests, puts every non-test file the branch changed back to
- * its base version, and runs the tests again. The branch, its working tree
- * and its index are never touched; the check records HEAD and `git status`
- * before and after to prove it.
+ * The revert check runs in a throwaway copy of the branch head, exported
+ * with `git archive` into a temp folder: it runs the tests, puts every
+ * non-test file the branch changed back to its base version, and runs the
+ * tests again. Nothing is written inside the repo (not even .git, which
+ * sandboxes often protect); the check records HEAD and `git status` before
+ * and after to prove the branch was left as it was.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { TestRun } from "./tests.js";
 
 export interface ChangedFile {
@@ -36,10 +37,14 @@ export interface BranchFacts {
 }
 
 export function git(cwd: string, args: string[]): string {
+  return gitBytes(cwd, args).toString("utf8");
+}
+
+function gitBytes(cwd: string, args: string[]): Buffer {
   // A git hook exports GIT_DIR, GIT_INDEX_FILE and friends; they would point
   // these calls at the wrong repository or index, so only cwd decides.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_(DIR|INDEX_FILE|WORK_TREE|PREFIX|OBJECT_DIRECTORY)$/.test(key)));
-  return execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+  return execFileSync("git", args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
 }
 
 export function resolveBase(cwd: string, base: string): string {
@@ -120,12 +125,21 @@ export function revertCheck(cwd: string, facts: BranchFacts, runTests: TestRunne
   const dir = mkdtempSync(join(tmpdir(), "pr-proof-"));
   const tree = join(dir, "tree");
   try {
-    git(cwd, ["worktree", "add", "--detach", "--quiet", tree, facts.headCommit]);
+    mkdirSync(tree);
+    const archive = join(dir, "head.tar");
+    git(cwd, ["archive", "--format=tar", `--output=${archive}`, facts.headCommit]);
+    execFileSync("tar", ["-xf", archive, "-C", tree], { stdio: ["ignore", "pipe", "pipe"] });
+    rmSync(archive);
     const modules = join(cwd, "node_modules");
     if (existsSync(modules)) symlinkSync(modules, join(tree, "node_modules"), "dir");
 
     const atHead = runTests(tree);
 
+    const putBack = (path: string) => {
+      const target = join(tree, path);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, gitBytes(cwd, ["show", `${facts.baseCommit}:${path}`]));
+    };
     const revertedFiles: string[] = [];
     for (const file of facts.changed) {
       if (isTestFile(file.path)) continue;
@@ -133,9 +147,9 @@ export function revertCheck(cwd: string, facts: BranchFacts, runTests: TestRunne
         rmSync(join(tree, file.path), { force: true });
       } else if (file.status === "R") {
         rmSync(join(tree, file.path), { force: true });
-        git(tree, ["checkout", facts.baseCommit, "--", file.fromPath!]);
+        putBack(file.fromPath!);
       } else {
-        git(tree, ["checkout", facts.baseCommit, "--", file.path]);
+        putBack(file.path);
       }
       revertedFiles.push(file.path);
     }
@@ -144,16 +158,6 @@ export function revertCheck(cwd: string, facts: BranchFacts, runTests: TestRunne
     const after = `${git(cwd, ["rev-parse", "HEAD"])}\n${git(cwd, ["status", "--porcelain"])}`;
     return { atHead, reverted, revertedFiles, branchUnchanged: before === after };
   } finally {
-    try {
-      git(cwd, ["worktree", "remove", "--force", tree]);
-    } catch {
-      // fall through to removing the folder
-    }
     rmSync(dir, { recursive: true, force: true });
-    try {
-      git(cwd, ["worktree", "prune"]);
-    } catch {
-      // nothing to prune
-    }
   }
 }

@@ -226,7 +226,7 @@ export function renderMarkdown(r: Report): string {
   }
 
   out.push("## How this was checked", "");
-  out.push(`- **Tests at head:** ${runLine(check.atHead)} in a clean worktree of \`${head}\`.`);
+  out.push(`- **Tests at head:** ${runLine(check.atHead)} in a clean copy of \`${head}\`.`);
   if (check.revertedFiles.length > 0) {
     out.push(
       `- **Revert check:** every non-test file the branch changed (${check.revertedFiles.length}, all commits since \`${base}\` at once) was put back to \`${base}\` and the tests rerun: ${runLine(check.reverted)}. ` +

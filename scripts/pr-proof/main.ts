@@ -8,7 +8,7 @@
  *       --exploration var/explore/ENG-118 --map var/pr-proof/ENG-118/proof-map.json
  *
  * Writes var/pr-proof/<ticket>/pr.md and evidence.json (or --out <file>).
- * Reads only; the revert check runs in a throwaway git worktree.
+ * Reads only; the revert check runs in a throwaway copy of the branch head.
  *
  * Exit codes: 0 written; 1 written, but --require-proof was given and a
  * criterion is not proven (or the spec has none); 2 could not run.

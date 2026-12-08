@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { branchFacts, git, resolveBase } from "../scripts/pr-proof/git.js";
@@ -146,7 +147,8 @@ describe("pr-proof command line", () => {
 
 describe("pr-proof as a command", () => {
   const cli = (args: string[], cwd = process.cwd()) =>
-    spawnSync(resolve("node_modules/.bin/tsx"), [resolve("scripts/pr-proof/main.ts"), ...args], { cwd, encoding: "utf8" });
+    // The same way `npm run pr-proof` starts it (node --import tsx, which needs no IPC pipe).
+    spawnSync(process.execPath, ["--import", pathToFileURL(resolve("node_modules/tsx/dist/esm/index.mjs")).href, resolve("scripts/pr-proof/main.ts"), ...args], { cwd, encoding: "utf8" });
 
   it("prints usage with --help and exits 2 on a bad flag", () => {
     expect(cli(["--help"])).toMatchObject({ status: 0, stdout: expect.stringContaining("--require-proof") });
