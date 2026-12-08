@@ -11,3 +11,6 @@ lab/module-2-spec-skill/evals*/results/
 # Requirements handed out with npm run unlock during module 2
 lab/module-2-spec-skill/requirements/
 lab/preflight-plugin/smoke-evals/results/
+
+# Eval results for the pr-proof skill
+lab/module-3-agent-proof/evals*/results/

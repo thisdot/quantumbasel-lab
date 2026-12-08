@@ -14,9 +14,10 @@
  * criterion is not proven (or the spec has none); 2 could not run.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseCriteria } from "./criteria.js";
-import { branchFacts, isTestFile, revertCheck } from "./git.js";
+import { branchFacts, isTestFile, revertCheck, type TestRunner } from "./git.js";
 import { readCi, readGateHistory, readProofMap, readRisk, summariseRecord } from "./inputs.js";
 import { lookHere, proveCriteria, renderMarkdown, type Report } from "./report.js";
 import { runVitest } from "./tests.js";
@@ -37,7 +38,7 @@ const USAGE = `Usage: npm run pr-proof -- --ticket <ticket> [options]
   --require-proof          Exit 1 if any criterion is not proven by a test or record
 `;
 
-interface Options {
+export interface Options {
   ticket?: string;
   spec?: string;
   base: string;
@@ -48,10 +49,11 @@ interface Options {
   explorations: string[];
   out?: string;
   requireProof: boolean;
+  help: boolean;
 }
 
-function parseArgs(argv: string[]): Options {
-  const o: Options = { base: "main", scenarios: [], explorations: [], requireProof: false };
+export function parseArgs(argv: string[]): Options {
+  const o: Options = { base: "main", scenarios: [], explorations: [], requireProof: false, help: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     const [flag, inline] = arg.includes("=") ? [arg.slice(0, arg.indexOf("=")), arg.slice(arg.indexOf("=") + 1)] : [arg, undefined];
@@ -71,69 +73,95 @@ function parseArgs(argv: string[]): Options {
       case "--exploration": o.explorations.push(value()); break;
       case "--out": o.out = value(); break;
       case "--require-proof": o.requireProof = true; break;
-      case "--help": process.stdout.write(USAGE); process.exit(0);
+      case "--help": o.help = true; break;
       default: throw new Error(`Unknown option ${arg}`);
     }
   }
-  if (!o.ticket && !o.spec) throw new Error("--ticket or --spec is required");
+  if (!o.help && !o.ticket && !o.spec) throw new Error("--ticket or --spec is required");
   return o;
 }
 
-function findSpec(ticket: string): string {
+export function findSpec(cwd: string, ticket: string): string {
   for (const name of [ticket, ticket.toLowerCase(), ticket.toUpperCase()]) {
     const path = join("intent", name, "spec.md");
-    if (existsSync(path)) return path;
+    if (existsSync(join(cwd, path))) return path;
   }
   return join("intent", ticket, "spec.md");
 }
 
-function main(): number {
-  let o: Options;
-  try {
-    o = parseArgs(process.argv.slice(2));
-  } catch (error) {
-    process.stderr.write(`${(error as Error).message}\n\n${USAGE}`);
-    return 2;
-  }
-  const cwd = process.cwd();
-  const specPath = o.spec ?? findSpec(o.ticket!);
-  if (!existsSync(specPath)) {
-    process.stderr.write(`Spec not found: ${specPath}\n`);
-    return 2;
-  }
+export interface Result {
+  exitCode: number;
+  /** What to print on stdout and stderr. */
+  stdout: string;
+  stderr: string;
+  outPath?: string;
+  report?: Report;
+}
+
+/** Everything the command does, with the working folder and the test runner passed in so tests can drive it. */
+export function writeProof(o: Options, cwd: string, runTests: TestRunner = runVitest): Result {
+  if (o.help) return { exitCode: 0, stdout: USAGE, stderr: "" };
+  const at = (path: string) => (isAbsolute(path) ? path : join(cwd, path));
+  const specPath = o.spec ?? findSpec(cwd, o.ticket!);
+  if (!existsSync(at(specPath))) return { exitCode: 2, stdout: "", stderr: `Spec not found: ${specPath}\n` };
   const ticket = o.ticket ?? dirname(specPath).split("/").pop() ?? "branch";
   const outPath = o.out ?? join("var", "pr-proof", ticket, "pr.md");
-  const mapPath = o.map ?? (existsSync(join("var", "pr-proof", ticket, "proof-map.json")) ? join("var", "pr-proof", ticket, "proof-map.json") : undefined);
+  const defaultMap = join("var", "pr-proof", ticket, "proof-map.json");
+  const mapPath = o.map ?? (existsSync(at(defaultMap)) ? defaultMap : undefined);
 
-  const criteria = parseCriteria(readFileSync(specPath, "utf8"));
-  const facts = branchFacts(cwd, o.base);
-  process.stderr.write(`pr-proof: ${criteria.length} criteria, ${facts.changed.length} changed files; running tests at head and with the change reverted...\n`);
-  const check = revertCheck(cwd, facts, runVitest);
-  const map = readProofMap(mapPath);
+  const criteria = parseCriteria(readFileSync(at(specPath), "utf8"));
+  let facts;
+  try {
+    facts = branchFacts(cwd, o.base);
+  } catch (error) {
+    return { exitCode: 2, stdout: "", stderr: `${(error as Error).message}\n` };
+  }
+  const stderr = `pr-proof: ${criteria.length} criteria, ${facts.changed.length} changed files; running tests at head and with the change reverted...\n`;
+  const check = revertCheck(cwd, facts, runTests);
+  const map = readProofMap(mapPath && at(mapPath));
+  const riskPath = o.risk ?? [join("var", "assess", facts.head, "risk.json"), join("var", "assess", ticket, "risk.json")].find((p) => existsSync(at(p)));
 
   const partial: Omit<Report, "lookHere"> = {
     ticket,
     specPath,
-    criteria: proveCriteria(criteria, check, map, summariseRecord, new Set(facts.changed.filter((f) => isTestFile(f.path)).map((f) => f.path))),
+    criteria: proveCriteria(criteria, check, map, (p) => ({ ...summariseRecord(at(p)), path: p }), new Set(facts.changed.filter((f) => isTestFile(f.path)).map((f) => f.path))),
     facts,
     check,
-    risk: readRisk(o.risk ?? [join("var", "assess", facts.head, "risk.json"), join("var", "assess", ticket, "risk.json")].find((p) => existsSync(p))),
-    gates: readGateHistory(o.gateHistory),
-    ci: readCi(join("ci", "last-run.json")),
-    scenarios: o.scenarios.map((s) => summariseRecord(join("var", s))),
-    explorations: o.explorations.map(summariseRecord),
+    risk: withSource(readRisk(riskPath && at(riskPath)), riskPath),
+    gates: readGateHistory(o.gateHistory && at(o.gateHistory)),
+    ci: readCi(at(join("ci", "last-run.json"))),
+    scenarios: o.scenarios.map((s) => ({ ...summariseRecord(at(join("var", s))), path: join("var", s) })),
+    explorations: o.explorations.map((e) => ({ ...summariseRecord(at(e)), path: e })),
     openFinds: map.openFinds,
   };
   const report: Report = { ...partial, lookHere: lookHere(partial) };
 
-  mkdirSync(dirname(outPath), { recursive: true });
-  writeFileSync(outPath, renderMarkdown(report));
-  writeFileSync(join(dirname(outPath), "evidence.json"), `${JSON.stringify(report, null, 2)}\n`);
+  mkdirSync(dirname(at(outPath)), { recursive: true });
+  writeFileSync(at(outPath), renderMarkdown(report));
+  writeFileSync(join(dirname(at(outPath)), "evidence.json"), `${JSON.stringify(report, null, 2)}\n`);
 
   const proven = report.criteria.filter((c) => c.status === "proven" || c.status === "record-only").length;
-  process.stdout.write(`Wrote ${outPath}: ${proven} of ${criteria.length} criteria proven or on record, ${report.lookHere.length} item(s) under "Look here".\n`);
-  if (o.requireProof && (criteria.length === 0 || proven < criteria.length)) return 1;
-  return 0;
+  const stdout = `Wrote ${outPath}: ${proven} of ${criteria.length} criteria proven or on record, ${report.lookHere.length} item(s) under "Look here".\n`;
+  const exitCode = o.requireProof && (criteria.length === 0 || proven < criteria.length) ? 1 : 0;
+  return { exitCode, stdout, stderr, outPath, report };
 }
 
-process.exitCode = main();
+/** Show the path as given, not the absolute one it was read from. */
+function withSource<T extends { source?: string }>(value: T, path: string | undefined): T {
+  return path && "source" in value ? { ...value, source: path } : value;
+}
+
+function main(): number {
+  let result: Result;
+  try {
+    result = writeProof(parseArgs(process.argv.slice(2)), process.cwd());
+  } catch (error) {
+    process.stderr.write(`${(error as Error).message}\n\n${USAGE}`);
+    return 2;
+  }
+  process.stderr.write(result.stderr);
+  process.stdout.write(result.stdout);
+  return result.exitCode;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) process.exitCode = main();

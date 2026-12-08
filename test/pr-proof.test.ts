@@ -3,10 +3,22 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseCriteria } from "../scripts/pr-proof/criteria.js";
+import { idPattern, parseCriteria } from "../scripts/pr-proof/criteria.js";
 import { branchFacts, git, revertCheck, type RevertCheck } from "../scripts/pr-proof/git.js";
-import { normaliseGates, normaliseProofMap, normaliseRisk, type ProofMap, type RecordSummary } from "../scripts/pr-proof/inputs.js";
-import { lookHere, proveCriteria, renderMarkdown, type Report } from "../scripts/pr-proof/report.js";
+import {
+  gatePassed,
+  normaliseGates,
+  normaliseProofMap,
+  normaliseRisk,
+  readCi,
+  readGateHistory,
+  readProofMap,
+  readRisk,
+  summariseRecord,
+  type ProofMap,
+  type RecordSummary,
+} from "../scripts/pr-proof/inputs.js";
+import { findTest, lookHere, proveCriteria, renderMarkdown, type Report } from "../scripts/pr-proof/report.js";
 import type { TestRun } from "../scripts/pr-proof/tests.js";
 
 describe("pr-proof: reading acceptance criteria", () => {
@@ -28,6 +40,13 @@ describe("pr-proof: reading acceptance criteria", () => {
     expect(parseCriteria(spec)).toEqual([
       { id: "AC1", text: "Retries on 429" },
       { id: "AC2", text: "Alerts on-call" },
+    ]);
+  });
+
+  it("falls back to lines tagged with an id when there is no acceptance heading", () => {
+    expect(parseCriteria("# Spec\n- AC1: retries on 429\nAC2. alerts on-call\nprose\n")).toEqual([
+      { id: "AC1", text: "retries on 429" },
+      { id: "AC2", text: "alerts on-call" },
     ]);
   });
 
@@ -207,12 +226,15 @@ describe("pr-proof: the revert check", () => {
     git(repo, ["init", "-q", "-b", "main"]);
     write("src/feature.txt", "old");
     write("src/renamed-before.txt", "r");
+    write("src/removed.txt", "gone soon");
+    write("test/retired.test.ts", "it('retired', () => {});");
     commit("base");
     git(repo, ["checkout", "-q", "-b", "work"]);
     write("src/feature.txt", "new");
     commit("change one");
     write("src/added.txt", "added");
     git(repo, ["mv", "src/renamed-before.txt", "src/renamed-after.txt"]);
+    git(repo, ["rm", "-q", "src/removed.txt", "test/retired.test.ts"]);
     write("test/feature.test.ts", "// AC1");
     commit("change two");
     write("scratch.txt", "uncommitted");
@@ -224,6 +246,7 @@ describe("pr-proof: the revert check", () => {
         readFileSync(join(dir, "src/feature.txt"), "utf8"),
         existsSync(join(dir, "src/added.txt")) ? "added" : "-",
         existsSync(join(dir, "src/renamed-after.txt")) ? "after" : existsSync(join(dir, "src/renamed-before.txt")) ? "before" : "?",
+        existsSync(join(dir, "src/removed.txt")) ? "removed-back" : "removed-gone",
         existsSync(join(dir, "test/feature.test.ts")) ? "test" : "no-test",
       ].join(",");
       seen.push(state);
@@ -234,8 +257,9 @@ describe("pr-proof: the revert check", () => {
     expect(facts.dirty).toEqual(["?? scratch.txt"]);
     const check = revertCheck(repo, facts, runner);
 
-    expect(seen).toEqual(["new,added,after,test", "old,-,before,test"]);
-    expect(check.revertedFiles.sort()).toEqual(["src/added.txt", "src/feature.txt", "src/renamed-after.txt"]);
+    expect(seen).toEqual(["new,added,after,removed-gone,test", "old,-,before,removed-back,test"]);
+    expect(check.revertedFiles.sort()).toEqual(["src/added.txt", "src/feature.txt", "src/removed.txt", "src/renamed-after.txt"]);
+    expect(facts.removedTestLines).toEqual(["test/retired.test.ts (file deleted)"]);
     expect(check.branchUnchanged).toBe(true);
     expect(readFileSync(join(repo, "src/feature.txt"), "utf8")).toBe("new");
     expect(git(repo, ["worktree", "list"]).trim().split("\n")).toHaveLength(1);
@@ -244,5 +268,128 @@ describe("pr-proof: the revert check", () => {
     expect(proof!.status).toBe("proven");
     const [unlinked] = proveCriteria(parseCriteria("## Acceptance\n1. feature\n"), check, { criteria: {}, openFinds: [] }, noRecords, new Set(["test/other.test.ts"]));
     expect(unlinked!.status).toBe("unproven");
+  });
+});
+
+describe("pr-proof: reading input files", () => {
+  let dir: string | undefined;
+  afterEach(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+  const file = (name: string, text: string) => {
+    dir ??= mkdtempSync(join(tmpdir(), "pr-proof-inputs-"));
+    const path = join(dir, name);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+    return path;
+  };
+
+  it("reads a risk file, and reports a missing or broken one instead of guessing", () => {
+    expect(readRisk(undefined)).toEqual({ state: "missing" });
+    expect(readRisk("/no/such/risk.json")).toEqual({ state: "missing", source: "/no/such/risk.json" });
+    expect(readRisk(file("risk.json", '{"tier":"medium","reasons":[]}'))).toMatchObject({ state: "assessed", tier: "Medium" });
+    expect(readRisk(file("broken.json", "{not json"))).toMatchObject({ state: "unreadable" });
+  });
+
+  it("reads gate history, and reports a broken file", () => {
+    expect(readGateHistory(undefined)).toEqual({ state: "missing" });
+    expect(readGateHistory(file("gates.json", '{"gates":[{"name":"spec","tries":1,"verdict":"ok"}]}'))).toMatchObject({
+      state: "read",
+      gates: [{ stage: "spec", attempts: 1, status: "ok" }],
+    });
+    expect(readGateHistory("/no/such/gates.json")).toMatchObject({ state: "unreadable" });
+    expect(gatePassed("Passed")).toBe(true);
+    expect(gatePassed("stopped")).toBe(false);
+  });
+
+  it("reads ci/last-run.json, and reports a missing or broken one", () => {
+    expect(readCi("/no/such/last-run.json")).toEqual({ state: "missing" });
+    expect(readCi(file("ci.json", '{"startedAt":"t","commit":"abc1234","status":"fail","steps":[{"step":"test","status":"fail"}]}'))).toEqual({
+      state: "read",
+      status: "fail",
+      commit: "abc1234",
+      startedAt: "t",
+      steps: [{ step: "test", status: "fail" }],
+    });
+    expect(readCi(file("bad.json", "nope"))).toMatchObject({ state: "unreadable" });
+  });
+
+  it("reads a proof map file, and treats no map as an empty one", () => {
+    expect(readProofMap(undefined)).toEqual({ criteria: {}, openFinds: [] });
+    expect(readProofMap(file("map.json", '{"criteria":{"ac1":{"test":"t","record":"r","note":"n"}},"openFinds":[{"find":"f","record":"x"}]}'))).toEqual({
+      criteria: { AC1: { tests: ["t"], records: ["r"], note: "n" } },
+      openFinds: [{ summary: "f", record: "x" }],
+    });
+  });
+
+  it("summarises a record folder or file, counting failed vendor calls", () => {
+    const calls = file("run/mailchimp.calls.jsonl", '{"status":429}\n{"status":200}\n{"response":{"status":503}}\n\n');
+    file("run/notes.md", "one\ntwo\n");
+    expect(summariseRecord(dirname(calls))).toEqual({
+      path: dirname(calls),
+      exists: true,
+      files: [
+        { name: "mailchimp.calls.jsonl", lines: 3, statusCounts: { "429": 1, "503": 1 } },
+        { name: "notes.md", lines: 2, statusCounts: {} },
+      ],
+    });
+    expect(summariseRecord(calls).files).toHaveLength(1);
+    expect(summariseRecord("/no/such/record")).toEqual({ path: "/no/such/record", exists: false, files: [] });
+  });
+});
+
+describe("pr-proof: rendering edge cases", () => {
+  it("handles no criteria, unrated risk, failed CI, failed gates, a runner that could not run and a branch with only tests", () => {
+    const empty: TestRun = { ran: false, tests: [], failedFiles: ["test/a.test.ts"], error: "boom" };
+    const check: RevertCheck = { atHead: empty, reverted: empty, revertedFiles: [], branchUnchanged: false };
+    const report = baseReport([], check);
+    report.risk = { state: "unreadable", source: "r.json", error: "bad" };
+    report.ci = { state: "read", status: "fail", commit: "", steps: [{ step: "test", status: "fail" }] };
+    report.gates = { state: "read", source: "g", gates: [{ stage: "implement", attempts: 3, status: "stopped", detail: "red twice" }] };
+    report.scenarios = [{ path: "var/x", exists: false, files: [] }];
+    report.facts.dirty = [" M src/a.ts"];
+    report.facts.changed = [{ status: "R", path: "test/new.test.ts", fromPath: "test/old.test.ts" }];
+    const items = lookHere(report);
+    expect(items).toEqual(
+      expect.arrayContaining([
+        "No acceptance criteria found in `intent/ENG-1/spec.md`, so nothing below is proven against the spec.",
+        "Risk file `r.json` could not be read (bad); treat the branch as unrated.",
+        "CI failed: test.",
+        "Gate **implement** did not pass (stopped): red twice.",
+        "The tests could not be run at the branch head: boom.",
+        "Test file(s) fail to load at the branch head: `test/a.test.ts`.",
+        "The branch changes no non-test file, so no test can fail when the change is reverted.",
+        "The branch's HEAD or working tree changed while the revert check ran. Rerun the proof writer.",
+        "1 uncommitted change(s) in the working tree; they are not part of this proof.",
+        "Record `var/x` was given but does not exist.",
+      ]),
+    );
+    const md = renderMarkdown({ ...report, lookHere: items });
+    expect(md).toContain("**Risk:** **unrated** (`r.json` unreadable)");
+    expect(md).toContain("None found in the spec.");
+    expect(md).toContain("could not run (boom)");
+    expect(md).toContain("**Revert check:** not possible");
+    expect(md).toContain("- R `test/new.test.ts` (from `test/old.test.ts`)");
+    expect(renderMarkdown({ ...report, risk: { state: "missing" }, ci: { state: "missing" }, lookHere: [] })).toContain("Nothing unusual found.");
+  });
+
+  it("finds a test by file and name, by title, and not when two tests share a title", () => {
+    const tests = run([
+      ["test/a.test.ts", "a > same", "passed"],
+      ["test/b.test.ts", "b > same", "passed"],
+      ["test/b.test.ts", "b > only here", "passed"],
+    ]).tests;
+    expect(findTest(tests, "test/a.test.ts > a > same")?.file).toBe("test/a.test.ts");
+    expect(findTest(tests, "test/b.test.ts: b > same")?.file).toBe("test/b.test.ts");
+    expect(findTest(tests, "only here")?.name).toBe("b > only here");
+    expect(findTest(tests, "same")).toBeUndefined();
+  });
+
+  it("matches criterion ids in test names without matching longer ids", () => {
+    expect(idPattern("AC1").test("AC-1: works")).toBe(true);
+    expect(idPattern("AC1").test("ac 01 works")).toBe(true);
+    expect(idPattern("AC1").test("AC12: other")).toBe(false);
+    expect(idPattern("AC2b").test("AC2b: part b")).toBe(true);
+    expect(idPattern("X9").test("X9 named")).toBe(true);
   });
 });

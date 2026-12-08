@@ -37,6 +37,11 @@ Lists anything a reviewer should not miss: missing or High risk tier, a pending 
 
 Exit codes: 0 written; 1 written, but `--require-proof` was given and a criterion has neither a proving test nor a record; 2 could not run.
 
+## Tests and evals
+
+- Unit tests: `test/pr-proof.test.ts` (criteria, inputs, decisions, rendering, the revert check on a real git repo) and `test/pr-proof-cli.test.ts` (flags, the command end to end, vitest runs). Every file in `scripts/pr-proof/` is covered.
+- The skill's eval: `npm run pr-proof-eval`, cases in `lab/module-3-agent-proof/evals-pr-proof/` (see its README).
+
 ## Decisions on the intent's open questions
 
 - **Change spread over several commits:** the whole branch is reverted at once (merge base to head), so commit count doesn't matter.

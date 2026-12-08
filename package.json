@@ -14,6 +14,7 @@
     "test:watch": "vitest",
     "scenario": "tsx src/cli.ts",
     "pr-proof": "tsx scripts/pr-proof/main.ts",
+    "pr-proof-eval": "claude plugin eval . --eval-dir lab/module-3-agent-proof/evals-pr-proof --scaffold --allow-tools Bash Write --runs 1 --concurrency 4 --no-publish --trust-plugin",
     "hidden-tests": "bash scripts/hidden-tests.sh",
     "unlock": "bash scripts/unlock.sh",
     "skill-eval": "claude plugin eval . --scaffold --allow-tools Write --runs 1 --concurrency 2 --no-publish --trust-plugin",
