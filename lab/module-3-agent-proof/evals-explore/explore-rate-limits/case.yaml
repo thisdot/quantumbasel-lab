@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: explore-rate-limits
+description: A whole exploration of the lab as it ships, aimed at Mailchimp rate limits. The lab drops events that hit a 429, so a good run finds that, proves it with a failing test and leaves a record.
+context:
+  scaffold_script: setup.sh

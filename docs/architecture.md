@@ -26,6 +26,7 @@ The app keeps each merchant's Mailchimp audience in step with what happens in th
 | `src/lab-interfaces.ts` | What tests and scenarios can do with the stand-ins for Stripe and Mailchimp (they live in `fakes/`, which isn't part of the app). |
 | `src/lab-environment.ts` | Starts everything in one process with fake time and three example merchants (a coffee roaster, a bike shop and a pharmacy). |
 | `src/scenarios/` | Realistic runs: `npm run scenario <name>`. |
+| `src/explore/` | Step-by-step exploration: `npm run -s explore -- help`. Not part of the app; see `lab/module-3-agent-proof/explore.md`. |
 
 ## How the fakes work
 
