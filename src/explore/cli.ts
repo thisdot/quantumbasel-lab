@@ -11,7 +11,7 @@
 import { runCommand } from "./session.js";
 
 const result = await runCommand(process.argv.slice(2), { root: process.cwd() });
-const json = process.argv.includes("--json");
+const json = result.asJson;
 const out = json ? JSON.stringify(result.json, null, 2) : result.text;
 if (result.exitCode === 2 && !json) console.error(out);
 else console.log(out);

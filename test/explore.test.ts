@@ -90,4 +90,37 @@ describe("npm run explore", () => {
     expect((report.json.record as string)).toBe("intent/X/exploration.md");
     expect((await run("history")).json.finds).toHaveLength(2);
   });
+
+  it("updates a customer whose webhooks are still held", async () => {
+    await run("hold-webhooks");
+    await run("trigger", "customer.created", "--email", "c@example.ch");
+    const updated = await run("trigger", "customer.updated", "--name", "Bob");
+    expect(updated.exitCode).toBe(0);
+    expect((await run("release-webhooks", "--reverse")).exitCode).toBe(0);
+  });
+
+  it("refuses a second command on a session that is busy, and recovers a lock left by a dead process", async () => {
+    await run("start");
+    const lockFile = `${sessionDir(options.root, "default")}.lock`;
+    writeFileSync(lockFile, String(process.ppid));
+    const busy = await run("trigger", "customer.created");
+    expect(busy.exitCode).toBe(2);
+    writeFileSync(lockFile, "999999999");
+    expect((await run("trigger", "customer.created")).exitCode).toBe(0);
+    expect((await run("history")).json.steps).toHaveLength(1);
+  });
+
+  it("writes the record only to a Markdown file inside the repo", async () => {
+    await run("trigger", "customer.created");
+    expect((await run("report", "--output", "../outside.md")).exitCode).toBe(2);
+    expect((await run("report", "--output", "var")).exitCode).toBe(2);
+    expect((await run("report", "--output", "intent/X/exploration.md")).exitCode).toBe(0);
+  });
+
+  it("reads --json in any spelling, and an empty session name means the default", async () => {
+    expect((await run("help", "--json=true")).asJson).toBe(true);
+    options.env = { EXPLORE_SESSION: "" };
+    expect((await run("trigger", "customer.created")).exitCode).toBe(0);
+    expect(readFileSync(join(sessionDir(options.root, "default"), "session.json"), "utf8")).toContain("customer.created");
+  });
 });

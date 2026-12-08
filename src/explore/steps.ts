@@ -3,9 +3,9 @@
  * session and replayed in order to rebuild it.
  */
 import type { LabEnvironment } from "../lab-environment.js";
-import type { PromotionsConsent, StripeEvent, Subscription } from "../stripe/types.js";
+import type { PromotionsConsent } from "../stripe/types.js";
 import { Flags, UsageError, parseArgs, parseDuration } from "./args.js";
-import { merchant } from "./merchants.js";
+import { audienceMerchant, merchant } from "./merchants.js";
 
 /** State the lab doesn't expose, carried from step to step while replaying. */
 export interface StepContext {
@@ -14,6 +14,17 @@ export interface StepContext {
   step: number;
   webhooksHeld: boolean;
   mailchimpOutage: boolean;
+  /**
+   * Customers and subscriptions the steps created, newest last. Kept here
+   * rather than read from delivered events, because held webhooks aren't
+   * delivered yet.
+   */
+  customers: Array<{ id: string; account: string; email: string | null }>;
+  subscriptions: Array<{ id: string; account: string }>;
+}
+
+export function newStepContext(env: LabEnvironment): StepContext {
+  return { env, step: 0, webhooksHeld: false, mailchimpOutage: false, customers: [], subscriptions: [] };
 }
 
 export interface StepOutcome {
@@ -54,41 +65,27 @@ export const STEP_COMMANDS = new Set([
   "workflow",
 ]);
 
-function latest<T>(events: ReadonlyArray<StripeEvent>, type: string, pick: (object: T) => string): string | undefined {
-  for (let i = events.length - 1; i >= 0; i--) {
-    const event = events[i]!;
-    if (event.type === type) return pick(event.data.object as T);
-  }
-  return undefined;
-}
-
-function latestCustomer(env: LabEnvironment): string {
-  const id = latest<{ id: string }>(env.stripe.deliveredEvents(), "customer.created", (c) => c.id);
+function latestCustomer(ctx: StepContext): string {
+  const id = ctx.customers.at(-1)?.id;
   if (!id) throw new UsageError("No customer yet. Pass --customer cus_… or create one first.");
   return id;
 }
 
-function latestSubscription(env: LabEnvironment): string {
-  const id = latest<Subscription>(env.stripe.deliveredEvents(), "customer.subscription.created", (s) => s.id);
+function latestSubscription(ctx: StepContext): string {
+  const id = ctx.subscriptions.at(-1)?.id;
   if (!id) throw new UsageError("No subscription yet. Pass --subscription sub_… or trigger customer.subscription.created first.");
   return id;
 }
 
-/** The account a customer or subscription belongs to, from the events Stripe sent. */
-function accountOf(env: LabEnvironment, id: string): string {
-  for (const event of env.stripe.deliveredEvents()) {
-    const object = event.data.object as { id?: string };
-    if (object?.id === id) return event.account;
-  }
-  throw new UsageError(`Stripe hasn't sent any event for ${id} in this session.`);
+/** The account a customer or subscription belongs to. */
+function accountOf(ctx: StepContext, id: string): string {
+  const known = ctx.customers.find((c) => c.id === id) ?? ctx.subscriptions.find((s) => s.id === id);
+  if (known) return known.account;
+  throw new UsageError(`${id} wasn't created in this session.`);
 }
 
-function emailOf(env: LabEnvironment, customerId: string): string | undefined {
-  for (let i = env.stripe.deliveredEvents().length - 1; i >= 0; i--) {
-    const object = env.stripe.deliveredEvents()[i]!.data.object as { id?: string; object?: string; email?: string | null };
-    if (object?.object === "customer" && object.id === customerId && object.email) return object.email;
-  }
-  return undefined;
+function emailOf(ctx: StepContext, customerId: string): string | undefined {
+  return ctx.customers.find((c) => c.id === customerId)?.email ?? undefined;
 }
 
 function metadata(flags: Flags): Record<string, string> | undefined {
@@ -128,6 +125,7 @@ async function trigger(ctx: StepContext, type: string | undefined, flags: Flags)
         ...(metadata(flags) ? { metadata: metadata(flags)! } : {}),
         livemode,
       });
+      ctx.customers.push({ id: customer.id, account, email: address });
       return {
         summary: `Created customer ${customer.id} (${address ?? "no email"}) at ${who.name}.`,
         result: { customer: customer.id, email: address },
@@ -135,7 +133,8 @@ async function trigger(ctx: StepContext, type: string | undefined, flags: Flags)
       };
     }
     case "customer.updated": {
-      const id = flags.string("customer") ?? latestCustomer(env);
+      const id = flags.string("customer") ?? latestCustomer(ctx);
+      const owner = accountOf(ctx, id);
       const changes: { email?: string; name?: string; metadata?: Record<string, string> } = {};
       const newEmail = flags.string("email");
       const name = flags.string("name");
@@ -144,9 +143,10 @@ async function trigger(ctx: StepContext, type: string | undefined, flags: Flags)
       if (name !== undefined) changes.name = name;
       if (meta) changes.metadata = meta;
       if (!Object.keys(changes).length) throw new UsageError("customer.updated needs at least one of --email, --name, --metadata.");
-      const before = emailOf(env, id);
+      const before = emailOf(ctx, id);
       const event = await env.stripe.updateCustomer(id, changes);
-      const owner = accountOf(env, id);
+      const record = ctx.customers.find((c) => c.id === id);
+      if (record && newEmail !== undefined) record.email = newEmail;
       return {
         summary: `Updated customer ${id}: ${Object.keys(changes).join(", ")}.`,
         result: { customer: id, event: event.id },
@@ -154,9 +154,9 @@ async function trigger(ctx: StepContext, type: string | undefined, flags: Flags)
       };
     }
     case "customer.deleted": {
-      const id = flags.string("customer") ?? latestCustomer(env);
-      const address = emailOf(env, id);
-      const owner = accountOf(env, id);
+      const id = flags.string("customer") ?? latestCustomer(ctx);
+      const address = emailOf(ctx, id);
+      const owner = accountOf(ctx, id);
       await env.stripe.deleteCustomer(id);
       return {
         summary: `Deleted customer ${id}.`,
@@ -167,6 +167,7 @@ async function trigger(ctx: StepContext, type: string | undefined, flags: Flags)
     case "checkout.session.completed":
     case "customer.subscription.created": {
       const address = flags.string("email") ?? `buyer${ctx.step}@example.ch`;
+      if (address === "none") throw new UsageError("Checkout always has the buyer's email. --email none only works for customer.created.");
       const name = flags.string("name");
       const consent = flags.choice("promotions", ["opt_in", "opt_out", "not-collected"] as const);
       const customer = flags.string("customer");
@@ -186,6 +187,8 @@ async function trigger(ctx: StepContext, type: string | undefined, flags: Flags)
         ...(subscription ? { subscription: { plan: plan ?? "Monthly plan", ...(trialDays !== undefined ? { trialDays } : {}) } } : {}),
         livemode,
       });
+      if (!ctx.customers.some((c) => c.id === result.customer.id)) ctx.customers.push({ id: result.customer.id, account, email: result.customer.email });
+      if (result.subscription) ctx.subscriptions.push({ id: result.subscription.id, account });
       return {
         summary: `${address} completed Checkout at ${who.name}${subscription ? " for a subscription" : ""}, promotions: ${promotions ?? "not collected"}.`,
         result: {
@@ -198,17 +201,17 @@ async function trigger(ctx: StepContext, type: string | undefined, flags: Flags)
     }
     case "invoice.paid":
     case "invoice.payment_failed": {
-      const id = flags.string("subscription") ?? latestSubscription(env);
+      const id = flags.string("subscription") ?? latestSubscription(ctx);
       await env.stripe.renewSubscription(id, { fails: type === "invoice.payment_failed" });
       return { summary: `Renewed ${id}${type === "invoice.payment_failed" ? "; the card was declined" : ""}.`, result: { subscription: id } };
     }
     case "customer.subscription.updated": {
-      const id = flags.string("subscription") ?? latestSubscription(env);
+      const id = flags.string("subscription") ?? latestSubscription(ctx);
       await env.stripe.cancelSubscription(id, { atPeriodEnd: true });
       return { summary: `${id} set to cancel at period end.`, result: { subscription: id } };
     }
     case "customer.subscription.deleted": {
-      const id = flags.string("subscription") ?? latestSubscription(env);
+      const id = flags.string("subscription") ?? latestSubscription(ctx);
       if (flags.switch("at-period-end")) {
         await env.stripe.endPeriod(id);
         return { summary: `The current period of ${id} ended.`, result: { subscription: id } };
@@ -217,18 +220,19 @@ async function trigger(ctx: StepContext, type: string | undefined, flags: Flags)
       return { summary: `${id} canceled now.`, result: { subscription: id } };
     }
     case "customer.subscription.paused": {
-      const id = flags.string("subscription") ?? latestSubscription(env);
+      const id = flags.string("subscription") ?? latestSubscription(ctx);
       await env.stripe.pauseSubscription(id);
       return { summary: `${id} paused.`, result: { subscription: id } };
     }
     case "customer.subscription.resumed": {
-      const id = flags.string("subscription") ?? latestSubscription(env);
+      const id = flags.string("subscription") ?? latestSubscription(ctx);
       await env.stripe.resumeSubscription(id);
       return { summary: `${id} resumed.`, result: { subscription: id } };
     }
     case "noise": {
       const eventType = flags.string("type") ?? "charge.succeeded";
       const count = flags.integer("count", 1) ?? 1;
+      if (count > 1000) throw new UsageError("--count is at most 1000 per step; take several steps for more.");
       await env.stripe.emitNoise(account, eventType, count);
       return { summary: `Sent ${count} ${eventType} event${count === 1 ? "" : "s"} for ${who.name}.` };
     }
@@ -258,7 +262,7 @@ async function mailchimpStep(ctx: StepContext, action: string | undefined, flags
       return { summary: "Mailchimp is back." };
     case "unsubscribe":
     case "confirm-opt-in": {
-      const who = merchant(flags.string("merchant"));
+      const who = audienceMerchant(flags.string("merchant"));
       const address = flags.required("email", "the member's email");
       if (action === "unsubscribe") env.mailchimp.unsubscribe(who.connection.mailchimpListId, address);
       else env.mailchimp.confirmOptIn(who.connection.mailchimpListId, address);
@@ -268,7 +272,7 @@ async function mailchimpStep(ctx: StepContext, action: string | undefined, flags
       };
     }
     case "send-campaign": {
-      const who = merchant(flags.string("merchant"));
+      const who = audienceMerchant(flags.string("merchant"));
       const subject = flags.string("subject") ?? "Newsletter";
       const recipients = env.mailchimp.sendCampaign(who.connection.mailchimpListId, subject);
       return {
@@ -283,12 +287,12 @@ async function mailchimpStep(ctx: StepContext, action: string | undefined, flags
 
 async function workflowStep(ctx: StepContext, action: string | undefined, flags: Flags): Promise<StepOutcome> {
   if (action !== "add-tags") throw new UsageError("workflow needs an action: add-tags.");
-  const customer = flags.string("customer") ?? latestCustomer(ctx.env);
+  const customer = flags.string("customer") ?? latestCustomer(ctx);
   const tags = flags.required("tags", "comma-separated tags");
   const runId = flags.string("run-id") ?? `wfrun_${String(ctx.step).padStart(4, "0")}`;
-  const account = flags.string("merchant") !== undefined ? merchant(flags.string("merchant")).connection.stripeAccount : accountOf(ctx.env, customer);
+  const account = flags.string("merchant") !== undefined ? merchant(flags.string("merchant")).connection.stripeAccount : accountOf(ctx, customer);
   const response = await ctx.env.app.workflowActions.add_tags({ run_id: runId, account, customer_id: customer, input: { tags } });
-  const address = emailOf(ctx.env, customer);
+  const address = emailOf(ctx, customer);
   return {
     summary: `Workflow step ${runId} "Add Mailchimp tags" (${tags}) for ${customer}: ${response.status}.`,
     result: { runId, response },

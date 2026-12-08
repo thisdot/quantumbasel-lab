@@ -24,7 +24,7 @@ npm run -s explore -- report
 
 Each step prints what it caused: the Stripe events sent, every Mailchimp request with its status, log lines by message (warnings in full), alerts, emails sent, and every member it touched as they are now. `npm run -s explore -- help` lists every command and flag. Add `--json` to any command for one JSON object on stdout (`-s` keeps npm's banner out of it).
 
-Exit codes, for scripts and the module 3 workflow: `0` done; `1` the step raised an error (it is still recorded), a `find --test` test passed or ran nothing, or `replay --expect-same` saw a difference; `2` the command was wrong and nothing changed.
+Exit codes, for scripts and the module 3 workflow: `0` done; `1` the step raised an error (it is still recorded), a `find --test` test passed or ran nothing, or `replay --expect-same` saw a difference; `2` the command was wrong, or another command is running on the same session, and nothing changed. Run steps one at a time per session; use separate `--session` names to work in parallel.
 
 ## How it answers the intent's open questions
 
@@ -49,3 +49,10 @@ npm run explore-eval
 ```
 
 It prints the plain `claude plugin eval` line it runs. The exploration case grants `Bash`, `Write` and `Edit` (Bash runs in Claude Code's sandbox, writes confined to the run's workspace) and takes several minutes; its `setup.sh` copies the lab without `trainer/`, `demo/` or git history, plus `node_modules`. For trigger cases only, add `-- --case '*trigger*' --ablation none`.
+
+### Results so far (Dec 8, one run each, on a Mac)
+
+- Trigger cases 3/3.
+- `explore-rate-limits`: 1.00 with the skill and 1.00 without it. Both arms used the explore commands, found the dropped 429 and recorded it with a failing test. With the skill, the record also listed the outcomes it checked with their sources, more finds (10, 6 with failing tests) and what it didn't try. The graders don't score those differences yet, so this case shows the tool works, not what the skill adds. A case where the bug is harder to stumble on, or graders on the outcomes-with-sources and "not tried" parts, would show it.
+- Runs wrote files through Bash rather than Write, so `src-not-changed-by-bash` checks shell commands that write into `src/`.
+

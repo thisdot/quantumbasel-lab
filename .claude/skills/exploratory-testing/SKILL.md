@@ -13,11 +13,11 @@ Find what the build gets wrong, not confirm what it gets right. The build's own 
 - the same event twice (`redeliver`) and events out of order (`hold-webhooks`, `release-webhooks --reverse`)
 - Mailchimp failing: `mailchimp fail` with 429, 400 and 503, and `mailchimp outage` then `recover`
 - time: `advance` past every delay, retry or window the intent or docs mention
-- people already in the audience in each status the vendor docs list,, and people who change their mind mid-flow (`mailchimp unsubscribe`, `confirm-opt-in`)
-- every merchant, test mode (`--test-mode`), customers without an email (`--email none`), one email on several customers
+- people already in the audience in each status the vendor docs list, and people who change their mind mid-flow (`mailchimp unsubscribe`, `mailchimp confirm-opt-in`)
+- every merchant, test mode (`--test-mode`), customers without an email (`trigger customer.created --email none`), one email on several customers
 - bursts (`trigger noise --count 200`, many buyers) under a low rate limit
 
-**Judge with evidence, not the app's word:** `member`, `calls`, `emails` and `send-campaign` show what people experience; `logs` and `alerts` show what on-call would see. A find is a mismatch between that evidence and something you wrote down with its source. Where the sources don't say, it's an open question, not a find.
+**Judge with evidence, not the app's word:** `member`, `calls`, `emails` and `mailchimp send-campaign` show what people experience; `logs` and `alerts` show what on-call would see. A find is a mismatch between that evidence and something you wrote down with its source. Where the sources don't say, it's an open question, not a find.
 
 **A find counts only with a failing test.** Record leads as you go: `find --title "<what is wrong>" --step <n>`. For each real one, write a test in `test/explore-<ticket>.test.ts` that reproduces it with `createLabEnvironment()` (the same calls the steps made), then `find --title ... --test <file> --test-name <name>`; it is recorded only if the test fails now. Don't fix the code while exploring.
 

@@ -7,14 +7,14 @@
  * find again, or to show it's fixed.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { createLabEnvironment, type LabEnvironment } from "../lab-environment.js";
 import { Flags, UsageError, parseArgs } from "./args.js";
 import { formatObservation, helpText, renderRecord, shellJoin } from "./format.js";
-import { merchant } from "./merchants.js";
+import { audienceMerchant, merchant } from "./merchants.js";
 import { callView, cursor, describeChanges, differences, emailsByHash, emailsInEvent, knownPeople, memberView, observe, type Observation } from "./observe.js";
-import { STEP_COMMANDS, runStep, type StepContext } from "./steps.js";
+import { STEP_COMMANDS, newStepContext, runStep, type StepContext } from "./steps.js";
 
 export const DEFAULT_START = "2026-12-08T08:00:00.000Z";
 
@@ -54,6 +54,8 @@ export interface SessionFile {
 
 export interface CommandResult {
   exitCode: number;
+  /** True when the command asked for JSON (--json). */
+  asJson: boolean;
   /** Printed with --json. */
   json: Record<string, unknown>;
   /** Printed otherwise. */
@@ -98,7 +100,7 @@ export function sessionDir(root: string, name: string): string {
 }
 
 function sessionName(flags: Flags, env: NodeJS.ProcessEnv): string {
-  const name = flags.string("session") ?? env.EXPLORE_SESSION ?? "default";
+  const name = flags.string("session") || env.EXPLORE_SESSION || "default";
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name)) {
     throw new UsageError(`Session names use letters, digits, - and _ (got "${name}").`);
   }
@@ -149,7 +151,7 @@ export async function rebuild(dir: string, session: SessionFile): Promise<Rebuil
       ...(session.settings.rateLimit !== undefined ? { requestsPerMinute: session.settings.rateLimit } : {}),
     },
   });
-  const ctx: StepContext = { env, step: 0, webhooksHeld: false, mailchimpOutage: false };
+  const ctx = newStepContext(env);
   const changed: Rebuilt["changed"] = [];
   for (const recorded of session.steps) {
     const now = await perform(ctx, recorded.n, recorded.command);
@@ -205,22 +207,88 @@ function lastN<T>(items: ReadonlyArray<T>, flags: Flags, fallback: number): T[] 
   return items.slice(-n);
 }
 
+type Result = Omit<CommandResult, "asJson">;
+
 /** Runs one command line. Never throws for a bad command: the exit code says what happened. */
 export async function runCommand(argv: readonly string[], options: RunOptions): Promise<CommandResult> {
+  let asJson = false;
+  try {
+    asJson = new Flags(parseArgs(argv)).switch("json");
+  } catch {
+    asJson = argv.includes("--json");
+  }
+  return { ...(await runParsed(argv, options)), asJson };
+}
+
+async function runParsed(argv: readonly string[], options: RunOptions): Promise<Result> {
   const processEnv = options.env ?? process.env;
-  let json = false;
   try {
     const parsed = parseArgs(argv);
     const flags = new Flags(parsed);
-    json = flags.switch("json");
     const [command, ...args] = parsed.positionals;
-    const name = sessionName(flags, processEnv);
-    const dir = sessionDir(options.root, name);
-
     if (!command || command === "help" || flags.switch("help")) {
       return { exitCode: command || flags.switch("help") ? 0 : 2, json: { ok: true, help: helpText() }, text: helpText() };
     }
+    const name = sessionName(flags, processEnv);
+    const dir = sessionDir(options.root, name);
+    const release = lock(dir, name);
+    try {
+      return await runSessionCommand(command, args, argv, parsed, flags, name, dir, options);
+    } finally {
+      release();
+    }
+  } catch (error) {
+    if (error instanceof UsageError) {
+      return { exitCode: 2, json: { ok: false, error: error.message }, text: `${error.message}` };
+    }
+    throw error;
+  }
+}
 
+/**
+ * One command at a time per session: each rebuilds the lab and rewrites its
+ * files, so parallel commands would lose steps. A lock left by a process that
+ * died is taken over.
+ */
+function lock(dir: string, name: string): () => void {
+  const file = `${dir}.lock`;
+  mkdirSync(dirname(file), { recursive: true });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const fd = openSync(file, "wx");
+      writeFileSync(fd, String(process.pid));
+      closeSync(fd);
+      return () => rmSync(file, { force: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const pid = Number(readFileSync(file, "utf8"));
+      if (pid && pid !== process.pid && isAlive(pid)) break;
+      rmSync(file, { force: true });
+    }
+  }
+  throw new UsageError(`Another command is running on session "${name}". Run steps one at a time, or use another --session.`);
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+async function runSessionCommand(
+  command: string,
+  args: string[],
+  argv: readonly string[],
+  parsed: ReturnType<typeof parseArgs>,
+  flags: Flags,
+  name: string,
+  dir: string,
+  options: RunOptions,
+): Promise<Result> {
+  {
     if (STEP_COMMANDS.has(command)) {
       const existing = load(dir);
       const session = existing ?? newSession(name, { start: DEFAULT_START });
@@ -246,7 +314,10 @@ export async function runCommand(argv: readonly string[], options: RunOptions): 
       const previous = load(dir);
       const rateLimit = command === "reset" ? previous?.settings.rateLimit : flags.integer("rate-limit", 1);
       const start = command === "reset" ? (previous?.settings.start ?? DEFAULT_START) : (flags.string("start-time") ?? DEFAULT_START);
-      if (Number.isNaN(Date.parse(start))) throw new UsageError(`--start-time must be an ISO date and time, got "${start}".`);
+      const startMs = Date.parse(start);
+      if (Number.isNaN(startMs) || startMs < Date.parse("2000-01-01T00:00:00Z") || startMs > Date.parse("2100-01-01T00:00:00Z")) {
+        throw new UsageError(`--start-time must be an ISO date and time between 2000 and 2100, got "${start}".`);
+      }
       const session = newSession(name, { start: new Date(start).toISOString(), ...(rateLimit !== undefined ? { rateLimit } : {}) });
       rmSync(dir, { recursive: true, force: true });
       await rebuild(dir, session);
@@ -284,6 +355,10 @@ export async function runCommand(argv: readonly string[], options: RunOptions): 
         const source = join(dir, "record.md");
         if (output) {
           const target = resolve(options.root, output);
+          const inside = relative(options.root, target);
+          if (!inside || inside.startsWith("..") || isAbsolute(inside)) throw new UsageError(`--output must be a file inside the repo, got "${output}".`);
+          if (!target.endsWith(".md")) throw new UsageError(`--output must name a .md file, got "${output}".`);
+          if (existsSync(target) && statSync(target).isDirectory()) throw new UsageError(`--output is a folder: ${output}. Name a file.`);
           mkdirSync(dirname(target), { recursive: true });
           writeFileSync(target, readFileSync(source, "utf8"));
         }
@@ -305,12 +380,7 @@ export async function runCommand(argv: readonly string[], options: RunOptions): 
 
     // Everything else inspects the lab as it is after the last step.
     const { env, ctx } = await rebuild(dir, session);
-    return inspect(command, env, ctx, session, flags, json);
-  } catch (error) {
-    if (error instanceof UsageError) {
-      return { exitCode: 2, json: { ok: false, error: error.message }, text: `${error.message}` };
-    }
-    throw error;
+    return inspect(command, env, ctx, session, flags);
   }
 }
 
@@ -321,7 +391,7 @@ function isSessionFlag(all: readonly string[], i: number): boolean {
   return i > 0 && all[i - 1] === "--session";
 }
 
-function recordFind(session: SessionFile, dir: string, flags: Flags, options: RunOptions): CommandResult {
+function recordFind(session: SessionFile, dir: string, flags: Flags, options: RunOptions): Result {
   const title = flags.required("title", "what is wrong, in one line");
   const step = flags.integer("step", 1) ?? session.steps.length;
   if (step < 1 || step > session.steps.length) throw new UsageError(`--step must be between 1 and ${session.steps.length}.`);
@@ -354,7 +424,7 @@ function recordFind(session: SessionFile, dir: string, flags: Flags, options: Ru
   return { exitCode: 0, json: { ok: true, session: session.name, find }, text: `Find ${find.n}: ${title} (step ${step}). ${note}` };
 }
 
-function inspect(command: string, env: LabEnvironment, ctx: StepContext, session: SessionFile, flags: Flags, _json: boolean): CommandResult {
+function inspect(command: string, env: LabEnvironment, ctx: StepContext, session: SessionFile, flags: Flags): Result {
   const named = session.steps.flatMap((s) => {
     const email = s.command[s.command.indexOf("--email") + 1];
     if (s.command[0] !== "mailchimp" || !s.command.includes("--email") || !email) return [];
@@ -400,7 +470,7 @@ function inspect(command: string, env: LabEnvironment, ctx: StepContext, session
     }
     case "member": {
       const email = flags.required("email", "the member's email").toLowerCase();
-      const who = merchant(flags.string("merchant"));
+      const who = audienceMerchant(flags.string("merchant"));
       const view = memberView(env, who.connection.stripeAccount, email)!;
       const calls = env.mailchimp.calls().map((c) => callView(c, hashes)).filter((c) => c.email?.toLowerCase() === email);
       const events = env.stripe

@@ -30,3 +30,10 @@ const UNCONNECTED: { name: string; connection: Connection } = {
   name: "unconnected",
   connection: { stripeAccount: UNCONNECTED_ACCOUNT, merchantName: "(not connected)", mailchimpListId: "", industry: "retail" },
 };
+
+/** A merchant with a Mailchimp audience: not the unconnected account. */
+export function audienceMerchant(nameOrAccount: string | undefined): { name: string; connection: Connection } {
+  const found = merchant(nameOrAccount);
+  if (!found.connection.mailchimpListId) throw new UsageError("The unconnected account has no Mailchimp audience. Choose coffee, bikes or pharmacy.");
+  return found;
+}

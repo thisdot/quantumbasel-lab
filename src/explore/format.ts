@@ -52,7 +52,8 @@ Record
   report [--output <path>]        Print record.md, and copy it to <path> (for example next to the intent).
 
 Exit codes: 0 done; 1 the step raised an error (recorded), a --test passed or ran nothing, or replay
---expect-same saw a difference; 2 the command was wrong and nothing changed.`;
+--expect-same saw a difference; 2 the command was wrong, or another command is running on the
+same session, and nothing changed. Run one command at a time per session.`;
 }
 
 type MemberFormatter = (m: MemberView) => string;
