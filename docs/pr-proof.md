@@ -23,7 +23,7 @@ It writes `var/pr-proof/<ticket>/pr.md` (the PR body) and `evidence.json` (every
 
 ## Look here
 
-Lists anything a reviewer should not miss: missing or High risk tier, a pending model judgment, a risk or CI result for another commit, failed CI, gates that needed retries or did not pass, failing or skipped tests, files that fail to load, guarded or config files touched (`.githooks/`, `ci/`, `.claude/`, `gates/`, `package.json`, `CLAUDE.md`, ...), added `.skip`/`.only`, removed tests, uncommitted changes, criteria without proof, cited evidence that doesn't exist, and exploration finds left open.
+Lists anything a reviewer should not miss: missing or High risk tier, a pending model judgment, a risk result for another commit, failed CI at the branch head, gates that needed retries or did not pass, failing or skipped tests, files that fail to load, guarded or config files touched (`.githooks/`, `ci/`, `.claude/`, `gates/`, `package.json`, `CLAUDE.md`, ...), added `.skip`/`.only`, removed tests, uncommitted changes, criteria without proof, cited evidence that doesn't exist, and exploration finds left open.
 
 ## Inputs
 
@@ -32,7 +32,7 @@ Lists anything a reviewer should not miss: missing or High risk tier, a pending 
 | Spec | `--ticket` or `--spec` | `intent/<ticket>/spec.md` |
 | Risk | `--risk` (default `var/assess/<branch>/risk.json`, then `var/assess/<ticket>/risk.json`) | `npm run assess` output (schema version 1); any JSON with `tier` and `reasons` also works. `status: "error"` or no valid tier is shown as unrated, never as Low |
 | Gate history | `--gate-history` | A list (or `{ "stages": [...] }`) of `{ "stage", "attempts" or "retries", "status", "reason" }` |
-| CI | always | `ci/last-run.json` from `npm run ci` |
+| CI | always | Run by the writer, not read from a file: the branch's `ci/run.sh` in the copy of the branch head with its test step skipped (`CI_SKIP=test`), plus the head test run as the `test` step. A head without `ci/run.sh` is listed under "Look here" |
 | Scenarios | `--scenario <name>` | `var/<name>/` (line counts, 4xx/5xx counts in `.jsonl` files) |
 | Exploration | `--exploration <path>` (default `intent/<ticket>/exploration.md` if it exists) | `npm run explore` records: `var/explore/<session>/` or the copy next to the intent |
 | Proof map | `--map` | `{ "criteria": { "AC3": { "tests": [...], "records": [...], "note": "..." } }, "openFinds": [{ "summary", "record" }] }` |

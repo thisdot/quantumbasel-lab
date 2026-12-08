@@ -8,17 +8,19 @@
  *       --exploration var/explore/ENG-118 --map var/pr-proof/ENG-118/proof-map.json
  *
  * Writes var/pr-proof/<ticket>/pr.md and evidence.json (or --out <file>).
- * Reads only; the revert check runs in a throwaway copy of the branch head.
+ * Reads only; the CI checks and the revert check run in a throwaway copy of
+ * the branch head, so there is no need to run `npm run ci` first.
  *
  * Exit codes: 0 written; 1 written, but --require-proof was given and a
  * criterion is not proven (or the spec has none); 2 could not run.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseCriteria } from "./criteria.js";
+import { ciAtHead, runCiChecks, type CheckRunner } from "./checks.js";
 import { branchFacts, isTestFile, revertCheck, type TestRunner } from "./git.js";
-import { readCi, readGateHistory, readProofMap, readRisk, summariseRecordIn } from "./inputs.js";
+import { readGateHistory, readProofMap, readRisk, summariseRecordIn } from "./inputs.js";
 import { lookHere, proveCriteria, renderMarkdown, type Report } from "./report.js";
 import { runVitest } from "./tests.js";
 
@@ -83,11 +85,11 @@ export function parseArgs(argv: string[]): Options {
 }
 
 export function findSpec(cwd: string, ticket: string): string {
-  for (const name of [ticket, ticket.toLowerCase(), ticket.toUpperCase()]) {
-    const path = join("intent", name, "spec.md");
-    if (existsSync(join(cwd, path))) return path;
-  }
-  return join("intent", ticket, "spec.md");
+  // Match the folder's name as it is on disk, so a case-insensitive file
+  // system (macOS) gives the same answer as a case-sensitive one.
+  const folders = existsSync(join(cwd, "intent")) ? readdirSync(join(cwd, "intent")) : [];
+  const name = [ticket, ...folders.filter((f) => f.toLowerCase() === ticket.toLowerCase())].find((f) => folders.includes(f) && existsSync(join(cwd, "intent", f, "spec.md")));
+  return join("intent", name ?? ticket, "spec.md");
 }
 
 export interface Result {
@@ -100,7 +102,7 @@ export interface Result {
 }
 
 /** Everything the command does, with the working folder and the test runner passed in so tests can drive it. */
-export function writeProof(o: Options, cwd: string, runTests: TestRunner = runVitest): Result {
+export function writeProof(o: Options, cwd: string, runTests: TestRunner = runVitest, runChecks: CheckRunner = runCiChecks): Result {
   if (o.help) return { exitCode: 0, stdout: USAGE, stderr: "" };
   const at = (path: string) => (isAbsolute(path) ? path : join(cwd, path));
   const specPath = o.spec ?? findSpec(cwd, o.ticket!);
@@ -121,8 +123,8 @@ export function writeProof(o: Options, cwd: string, runTests: TestRunner = runVi
   } catch (error) {
     return { exitCode: 2, stdout: "", stderr: `${(error as Error).message}\n` };
   }
-  const stderr = `pr-proof: ${criteria.length} criteria, ${facts.changed.length} changed files; running tests at head and with the change reverted...\n`;
-  const check = revertCheck(cwd, facts, runTests);
+  const stderr = `pr-proof: ${criteria.length} criteria, ${facts.changed.length} changed files; running the CI checks and tests at head, then the tests with the change reverted...\n`;
+  const check = revertCheck(cwd, facts, runTests, runChecks);
   const map = readProofMap(mapPath && at(mapPath));
   const riskPath = o.risk ?? [join("var", "assess", facts.head, "risk.json"), join("var", "assess", ticket, "risk.json")].find((p) => existsSync(at(p)));
 
@@ -134,7 +136,7 @@ export function writeProof(o: Options, cwd: string, runTests: TestRunner = runVi
     check,
     risk: withSource(readRisk(riskPath && at(riskPath)), riskPath),
     gates: readGateHistory(o.gateHistory && at(o.gateHistory)),
-    ci: readCi(at(join("ci", "last-run.json"))),
+    ci: ciAtHead(check.checks, check.atHead, facts.headCommit),
     scenarios: o.scenarios.map((s) => summariseRecordIn(cwd, join("var", s))),
     // The explore stage copies its record next to the intent (`npm run explore -- report --output intent/<ticket>/exploration.md`).
     explorations: (o.explorations.length > 0 ? o.explorations : [join(dirname(specPath), "exploration.md")].filter((p) => existsSync(at(p)))).map((e) => summariseRecordIn(cwd, e)),

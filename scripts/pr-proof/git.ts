@@ -4,7 +4,7 @@
  * The revert check runs in a throwaway copy of the branch head in a temp
  * folder, checked out through a temp index (`git read-tree` and
  * `git checkout-index`, which ignore export-ignore and keep symlinks): it
- * runs the tests, puts every non-test file the branch changed back to its
+ * runs the CI checks and the tests, puts every non-test file the branch changed back to its
  * base version the same way, and runs the tests again. Nothing is written
  * inside the repo (not even .git, which sandboxes often protect); the check
  * records HEAD and `git status` before and after to prove the branch was
@@ -14,6 +14,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { CheckRunner } from "./checks.js";
+import type { CiResult } from "./inputs.js";
 import type { TestRun } from "./tests.js";
 
 export interface ChangedFile {
@@ -165,6 +167,8 @@ export function branchFacts(cwd: string, base: string): BranchFacts {
 export type TestRunner = (dir: string) => TestRun;
 
 export interface RevertCheck {
+  /** The branch's CI checks (other than the tests) at the branch head. */
+  checks: CiResult;
   /** Tests at the branch head. */
   atHead: TestRun;
   /** Tests with every non-test change reverted. */
@@ -176,11 +180,12 @@ export interface RevertCheck {
 }
 
 /**
- * Runs the tests at the branch head and again with the change reverted.
+ * Runs the CI checks and the tests at the branch head, then the tests again
+ * with the change reverted.
  * All commits on the branch are reverted together (base..head), so it does
  * not matter how many commits the change is spread over.
  */
-export function revertCheck(cwd: string, facts: BranchFacts, runTests: TestRunner): RevertCheck {
+export function revertCheck(cwd: string, facts: BranchFacts, runTests: TestRunner, runChecks: CheckRunner = () => ({ state: "missing" })): RevertCheck {
   const before = `${git(cwd, ["rev-parse", "HEAD"])}\n${git(cwd, ["status", "--porcelain"])}`;
   const dir = mkdtempSync(join(tmpdir(), "pr-proof-"));
   const tree = join(dir, "tree");
@@ -193,6 +198,7 @@ export function revertCheck(cwd: string, facts: BranchFacts, runTests: TestRunne
     const modules = join(cwd, "node_modules");
     if (existsSync(modules) && !existsSync(join(tree, "node_modules"))) symlinkSync(modules, join(tree, "node_modules"), "dir");
 
+    const checks = runChecks(tree);
     const atHead = runTests(tree);
 
     const baseIndex = join(dir, "base.index");
@@ -219,7 +225,7 @@ export function revertCheck(cwd: string, facts: BranchFacts, runTests: TestRunne
 
     const reverted = revertedFiles.length > 0 ? runTests(tree) : atHead;
     const after = `${git(cwd, ["rev-parse", "HEAD"])}\n${git(cwd, ["status", "--porcelain"])}`;
-    return { atHead, reverted, revertedFiles, branchUnchanged: before === after };
+    return { checks, atHead, reverted, revertedFiles, branchUnchanged: before === after };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

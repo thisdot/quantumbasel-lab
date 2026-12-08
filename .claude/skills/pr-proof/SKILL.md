@@ -3,9 +3,9 @@ name: pr-proof
 description: Use when writing the PR description for a finished branch, or when asked to prove a branch against its spec's acceptance criteria.
 ---
 
-The proof comes from `npm run pr-proof`, not from you. It runs the tests at the branch head and again with the change reverted in a throwaway copy of the branch, and decides in code which criteria are proven. Your job is to point it at the evidence, then hand over what it wrote.
+The proof comes from `npm run pr-proof`, not from you. In a throwaway copy of the branch head it runs the CI checks and the tests, then the tests again with the change reverted, and decides in code which criteria are proven. Your job is to point it at the evidence, then hand over what it wrote.
 
-1. **Commit everything and run `npm run ci`.** Uncommitted work is not part of the proof, and the PR shows a CI result from another commit as stale.
+1. **Commit everything.** Uncommitted work is not part of the proof. There's no need to run `npm run ci` first: the proof writer runs the same checks at the branch head.
 2. **Map criteria to evidence.** Read `intent/<ticket>/spec.md` and the tests the branch added or changed. A test whose name contains the criterion's id (`AC2`) is linked automatically. For the rest, write `var/pr-proof/<ticket>/proof-map.json`:
    ```json
    { "criteria": { "AC3": { "tests": ["describe > title"], "records": ["var/black-friday/alerts.jsonl"] } },

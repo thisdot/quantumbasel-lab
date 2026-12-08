@@ -151,12 +151,9 @@ export function lookHere(r: Omit<Report, "lookHere">): string[] {
   }
 
   const head = facts.headCommit.slice(0, 7);
-  if (ci.state === "missing") items.push("No CI result: `ci/last-run.json` does not exist. Run `npm run ci`.");
-  else if (ci.state === "unreadable") items.push(`\`ci/last-run.json\` could not be read (${ci.error}).`);
-  else {
-    if (ci.status !== "pass") items.push(`CI failed: ${ci.steps.filter((s) => s.status !== "pass").map((s) => s.step).join(", ") || ci.status}.`);
-    if (!facts.headCommit.startsWith(ci.commit) || ci.commit === "") items.push(`CI result is for commit \`${ci.commit || "unknown"}\`, not the branch head \`${head}\`.`);
-  }
+  if (ci.state === "missing") items.push("No CI checks: the branch head has no `ci/run.sh`.");
+  else if (ci.state === "unreadable") items.push(`The CI checks at the branch head left no readable result (${ci.error}).`);
+  else if (ci.status !== "pass") items.push(`CI failed at the branch head: ${ci.steps.filter((s) => s.status !== "pass").map((s) => s.step).join(", ") || ci.status}.`);
 
   if (!check.atHead.ran) items.push(`The tests could not be run at the branch head: ${check.atHead.error ?? "no result"}.`);
   const failingAtHead = check.atHead.tests.filter((t) => t.status === "failed");
@@ -312,11 +309,10 @@ function runLine(run: { ran: boolean; tests: TestCase[]; failedFiles: string[]; 
 }
 
 function ciLine(ci: CiResult, headCommit: string): string {
-  if (ci.state === "missing") return "no `ci/last-run.json`.";
-  if (ci.state === "unreadable") return "`ci/last-run.json` unreadable.";
-  const matches = ci.commit !== "" && headCommit.startsWith(ci.commit);
+  if (ci.state === "missing") return "not run: the branch head has no `ci/run.sh`.";
+  if (ci.state === "unreadable") return "`ci/run.sh` left no readable result.";
   const steps = ci.steps.map((s) => `${s.step} ${s.status}`).join(", ");
-  return `\`ci/last-run.json\` says **${ci.status}** at \`${ci.commit}\` (${matches ? "the branch head" : "**not** the branch head"})${steps ? `: ${steps}` : ""}${ci.startedAt ? `, started ${ci.startedAt}` : ""}.`;
+  return `**${ci.status}** at \`${headCommit.slice(0, 7)}\` (the branch head, run by the proof writer)${steps ? `: ${steps}` : ""}${ci.startedAt ? `, started ${ci.startedAt}` : ""}.`;
 }
 
 function recordLine(r: RecordSummary): string {
