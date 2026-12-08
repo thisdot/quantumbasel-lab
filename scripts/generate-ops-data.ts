@@ -1,12 +1,14 @@
 /**
- * Regenerates ops/logs and ops/metrics from scenarios, so the sample files
- * match what the code actually does. Maintainers only.
+ * Regenerates ops/logs and ops/metrics from scenarios and the 1-8 December
+ * week (scripts/ops-week.ts), so the sample files match what the code
+ * actually does. Maintainers only.
  *
  *   npx tsx scripts/generate-ops-data.ts
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createLabEnvironment } from "../src/lab-environment.js";
 import { scenarios } from "../src/scenarios/index.js";
+import { runWeek } from "./ops-week.js";
 
 const runs = [
   { scenario: "checkout", start: "2026-11-24T07:30:00Z", log: "ops/logs/2026-11-24.jsonl" },
@@ -39,6 +41,13 @@ for (const run of runs) {
   console.log = log;
   rows.push([run.start.slice(0, 10), ...keys.map((k) => env.app.metrics.get(k))].join(","));
 }
+
+// 1-8 December: a week of everyday traffic and incidents, one log file per day.
+console.log = () => {};
+const week = await runWeek(keys);
+console.log = log;
+for (const [date, row] of week.days) rows.push([date, ...keys.map((k) => row[k])].join(","));
+for (const fact of week.facts) console.log(fact);
 
 writeFileSync("ops/metrics/daily.csv", rows.join("\n") + "\n");
 console.log("ops/logs and ops/metrics regenerated");
