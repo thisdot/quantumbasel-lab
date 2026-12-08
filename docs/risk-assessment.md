@@ -12,7 +12,7 @@ The `risk-assessment` skill (`.claude/skills/risk-assessment/`) runs both steps,
 
 ## How a branch is rated
 
-1. **The rules come from the base branch.** The script reads `gates/risk-rules.json` with `git show <base>:gates/risk-rules.json`, never from the working tree or the branch, so a branch can't change the rules it is judged by. If the file is missing or broken on the base, it fails to rate (exit 2); it never defaults to Low.
+1. **The rules come from the base branch.** The base and branch names resolve to branches before tags, so a branch can't tag its own commit `main` and be rated against itself; and the result is the same from any folder in the repo. The script reads `gates/risk-rules.json` with `git show <base>:gates/risk-rules.json`, never from the working tree or the branch, so a branch can't change the rules it is judged by. If the file is missing or broken on the base, it fails to rate (exit 2); it never defaults to Low.
 2. **Rules decide first.** Every rule is applied to every file the branch changed since it left the base (`git diff <merge-base> <branch>`, committed changes only). The tier is the highest tier any rule set.
 3. **A model weighs only what no rule decided.** Files no rule fired on are listed in `undecided`. A judgment must cover each of them, and may name other changed files too. Each file's tier becomes the higher of its rule tier and the judgment's, so a judgment can raise a tier but never lower one. Without a judgment the tier is the rules' tier and `judgment` is `pending`.
 
@@ -34,10 +34,11 @@ Rules only, the result is repeatable: same branch, same base, same tier and reas
 
 ### Decisions on the intent's open questions
 
-- **Always High:** CI and git hooks, agent settings, agents, skills, workflows, hooks, plugin manifests and `CLAUDE.md` (also under `lab/`), everything in `gates/` (including these rules and the assessor), `CODEOWNERS`, `package.json` scripts, the test and type-check config, evals and graders (`evals/`, `skill-evals/`, `lab/**/*evals*/`), the lab's stand-ins and trainer scripts, the test environment (`src/lab-environment.ts`, `src/lab-interfaces.ts`), the webhook signature check.
+- **Always High:** CI and git hooks (and `.npmrc`, which can make `npm run ci` a no-op), MCP config (`.mcp.json`), `CLAUDE.local.md`, the dev container, agent settings, agents, skills, workflows, hooks, plugin manifests and `CLAUDE.md` (also under `lab/`), everything in `gates/` (including these rules and the assessor), `CODEOWNERS`, `package.json` scripts, the test and type-check config (`vitest.*`, `vite.config.*`, `tsconfig*.json`), evals and graders (`evals/`, `skill-evals/`, `lab/**/*evals*/`), the lab's stand-ins and trainer scripts, the test environment (`src/lab-environment.ts`, `src/lab-interfaces.ts`), the webhook signature check.
 - **Weakened tests** count as touching a guardrail, so High: a deleted test file or one renamed out of the suite, a disabled test (`.skip`, `.only`, `.todo`, `.skipIf`, `.runIf`, `.fails`, `xit`, chained forms like `it.concurrent.skip`), or more test cases or assertions removed than added.
 - **Medium:** vendor calls, queue, retries and scheduling, routing between accounts and audiences, logging and alerts, new personal data fields, `Date.now`/timers in `src/`, `docs/vendors/`, dependencies.
-- **Low:** docs, intents, tickets, ops evidence, module READMEs, test files that add or change tests without removing any, scenarios. Test helpers that aren't `*.test.ts` files are left for the model to judge.
+- **Low:** docs, intents, tickets, ops evidence, module READMEs, new test files, scenarios.
+- **Changed test files and test helpers** are left to the model unless a rule above already rates them High: no line rule can see every way to weaken a test (fewer `it.each` rows, looser matchers), so the judgment guidance asks the model to raise any weakened check to High.
 - **CODEOWNERS:** the repo has none; adding one rates High. This change doesn't create one.
 - **Tiers only go up.** Review doesn't lower them here; a human reviewer can still decide a High branch is fine to merge.
 

@@ -231,6 +231,34 @@ describe("assessing a branch in a git repo", () => {
     expect(assessBranch({ cwd: dir, branch: "feature", base: "main" }).exitCode).toBe(EXIT.couldNotRate);
   });
 
+  it("rates against the base branch even if a tag has the same name", () => {
+    const dir = repo();
+    write(dir, "ci/run.sh", "exit 0\n");
+    commit(dir);
+    git(dir, "tag", "main", "feature");
+    const { result } = assessBranch({ cwd: dir, branch: "feature", base: "main" });
+    expect(result).toMatchObject({ tier: "High", base: { commit: git(dir, "rev-parse", "refs/heads/main").trim() } });
+  });
+
+  it("gives the same result from any folder in the repo", () => {
+    const dir = repo();
+    write(dir, "test/a.test.ts", 'it.skip("x", () => {});\n');
+    commit(dir);
+    const fromTop = assessBranch({ cwd: dir, branch: "feature", base: "main" });
+    const fromSub = assessBranch({ cwd: join(dir, "src"), branch: "feature", base: "main" });
+    expect(fromSub).toEqual(fromTop);
+    expect(fromTop.result).toMatchObject({ tier: "High" });
+  });
+
+  it("fails to rate outside a git repository", () => {
+    const dir = mkdtempSync(join(tmpdir(), "assess-norepo-"));
+    repos.push(dir);
+    expect(assessBranch({ cwd: dir, branch: "HEAD", base: "main" })).toMatchObject({
+      exitCode: EXIT.couldNotRate,
+      result: { error: expect.stringMatching(/is not inside a git repository/) },
+    });
+  });
+
   it("fails to rate against an unknown base", () => {
     const dir = repo();
     const { result, exitCode } = assessBranch({ cwd: dir, branch: "feature", base: "nope" });

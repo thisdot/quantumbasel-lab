@@ -15,9 +15,25 @@ function git(cwd: string, args: string[]): string {
   }
 }
 
-/** The commit a ref points to; throws GitError if it doesn't exist. */
+/**
+ * The commit a ref points to; throws GitError if it doesn't exist. A branch
+ * name wins over a tag of the same name (git would pick the tag), so a branch
+ * can't tag its own commit "main" and be rated against itself.
+ */
 export function resolveCommit(cwd: string, ref: string): string {
+  for (const candidate of [`refs/heads/${ref}`, `refs/remotes/${ref}`]) {
+    try {
+      return git(cwd, ["rev-parse", "--verify", "--quiet", `${candidate}^{commit}`]).trim();
+    } catch {
+      // not a branch by that name; try the next
+    }
+  }
   return git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).trim();
+}
+
+/** The repository's top folder, so paths mean the same whatever folder the command runs from. */
+export function topLevel(cwd: string): string {
+  return git(cwd, ["rev-parse", "--show-toplevel"]).trim();
 }
 
 export function mergeBase(cwd: string, base: string, head: string): string {

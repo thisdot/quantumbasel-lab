@@ -5,18 +5,20 @@
     {
       "id": "guardrail-ci-and-hooks",
       "tier": "High",
-      "reason": "Changes the checks every commit and push must pass (CI script or git hooks).",
+      "reason": "Changes the checks every commit and push must pass (CI script, git hooks, or npm's config that runs them).",
       "paths": [
         "ci/**",
         ".githooks/**",
         "scripts/install-hooks.sh",
-        ".github/workflows/**"
+        ".github/workflows/**",
+        ".npmrc",
+        "**/.npmrc"
       ]
     },
     {
       "id": "guardrail-agent-settings",
       "tier": "High",
-      "reason": "Changes what agents are allowed to do or how they behave (settings, hooks, agents, skills, workflows, plugin manifests, CLAUDE.md).",
+      "reason": "Changes what agents are allowed to do or how they behave (settings, hooks, agents, skills, workflows, plugin manifests, MCP servers, CLAUDE.md, the dev container).",
       "paths": [
         ".claude/settings*.json",
         ".claude/agents/**",
@@ -28,7 +30,10 @@
         "**/CLAUDE.md",
         "**/.claude/**",
         "lab/**/skills/**",
-        "lab/**/.claude-plugin/**"
+        "lab/**/.claude-plugin/**",
+        "**/.mcp.json",
+        "**/CLAUDE.local.md",
+        ".devcontainer/**"
       ]
     },
     {
@@ -80,8 +85,12 @@
       "tier": "High",
       "reason": "Changes which tests run or how the code is type-checked.",
       "paths": [
-        "vitest.config.ts",
-        "tsconfig.json"
+        "vitest.*",
+        "vite.config.*",
+        "**/vitest.config.*",
+        "**/vitest.workspace.*",
+        "**/vitest.projects.*",
+        "tsconfig*.json"
       ]
     },
     {
@@ -98,9 +107,8 @@
     {
       "id": "deleted-test",
       "tier": "High",
-      "reason": "Deletes a test file, which removes proof.",
+      "reason": "Deletes a test file or renames it so the test runner no longer picks it up.",
       "paths": [
-        "test/**",
         "**/*.test.ts"
       ],
       "when": "deleted"
@@ -108,39 +116,39 @@
     {
       "id": "disabled-test",
       "tier": "High",
-      "reason": "Skips, focuses or conditionally disables tests (.skip, .only, .todo, .skipIf, .runIf, .fails, xit, xdescribe).",
+      "reason": "Skips, focuses or conditionally disables tests (.skip, .only, .todo, .skipIf, .runIf, .fails, xit, ctx.skip(), it[\"skip\"]).",
       "paths": [
         "test/**",
         "**/*.test.ts"
       ],
       "lines": {
-        "pattern": "\\b(it|test|describe|suite|bench)(\\.\\w+)*\\.(skip|only|todo|skipIf|runIf|fails)\\b|\\bx(it|describe|test)\\(",
+        "pattern": "\\b(it|test|describe|suite|bench)(\\.\\w+)*\\.(skip|only|todo|skipIf|runIf|fails)\\b|\\bx(it|describe|test)\\(|\\[\\s*[\"'`](skip|only|todo|skipIf|runIf|fails)[\"'`]\\s*\\]|\\.skip\\s*\\(",
         "side": "added"
       }
     },
     {
       "id": "removed-test-cases",
       "tier": "High",
-      "reason": "Removes more test cases than it adds, which removes proof.",
+      "reason": "Removes more test cases (it/test lines) than it adds, which removes proof.",
       "paths": [
         "test/**",
         "**/*.test.ts"
       ],
       "lines": {
-        "pattern": "^\\s*(it|test|describe|suite)(\\.\\w+)*\\s*\\(",
+        "pattern": "^\\s*(it|test)\\b(\\.\\w+|\\[[^\\]]*\\])*\\s*\\(",
         "side": "net-removed"
       }
     },
     {
       "id": "removed-assertions",
       "tier": "High",
-      "reason": "Removes more assertions than it adds, which weakens tests.",
+      "reason": "Removes more assertions (expect/assert lines, so commenting one out counts) than it adds, which weakens tests.",
       "paths": [
         "test/**",
         "**/*.test.ts"
       ],
       "lines": {
-        "pattern": "\\b(expect|assert)(\\.\\w+)*\\s*\\(",
+        "pattern": "^\\s*(await\\s+|return\\s+)?(expect|assert)\\b(\\.\\w+)*\\s*\\(",
         "side": "net-removed"
       }
     },
@@ -286,12 +294,13 @@
       ]
     },
     {
-      "id": "tests-added-or-changed",
+      "id": "tests-added",
       "tier": "Low",
-      "reason": "Adds or changes test files without removing test cases or assertions.",
+      "reason": "Adds new test files.",
       "paths": [
         "**/*.test.ts"
-      ]
+      ],
+      "when": "added"
     },
     {
       "id": "scenarios",
@@ -305,6 +314,7 @@
   ],
   "judgmentGuidance": [
     "Only files listed in undecided need a judgment; you may also raise any other file, never lower it.",
+    "A changed test file is always left to you: raise it to High if it removes, weakens or disables any check (fewer it.each rows, looser matchers, commented-out or deleted expects, skipped cases), keep it Low only if every existing check still runs as strictly as before.",
     "Raise to High if the change could send marketing email to someone who unsubscribed or never consented, delete subscriber data, cross merchants' data, or weaken a check, test or alert.",
     "Raise to Medium if it changes behavior a merchant or subscriber could notice, adds a vendor call, changes what data is stored or sent, or changes error handling.",
     "Keep Low if it changes nothing at runtime (comments, naming, docs) or only adds tests.",

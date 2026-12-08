@@ -3,7 +3,7 @@
  * to the branch's changes, and adds a model's judgment if one is given.
  * Output shape and exit codes: docs/risk-assessment.md.
  */
-import { GitError, listChanges, mergeBase, readAtCommit, resolveCommit } from "./git.js";
+import { GitError, listChanges, mergeBase, readAtCommit, resolveCommit, topLevel } from "./git.js";
 import {
   applyJudgment,
   JudgmentError,
@@ -73,12 +73,18 @@ export interface AssessOutcome {
 }
 
 export function assessBranch(options: AssessOptions): AssessOutcome {
-  const { cwd, branch, base } = options;
+  const { branch, base } = options;
   const fail = (error: string): AssessOutcome => ({
     result: { schemaVersion: SCHEMA_VERSION, status: "error", error, branch: { ref: branch }, base: { ref: base } },
     exitCode: EXIT.couldNotRate,
   });
   try {
+    let cwd: string;
+    try {
+      cwd = topLevel(options.cwd);
+    } catch {
+      return fail(`${options.cwd} is not inside a git repository`);
+    }
     let baseCommit: string;
     let headCommit: string;
     try {

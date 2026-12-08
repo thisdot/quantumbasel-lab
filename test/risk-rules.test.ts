@@ -22,7 +22,14 @@ interface Row {
 const table: Record<string, Row> = {
   "guardrail-ci-and-hooks": {
     tier: "High",
-    fires: [change("ci/run.sh"), change(".githooks/pre-push", { status: "D" }), change("scripts/install-hooks.sh"), change(".github/workflows/ci.yml", { status: "A" })],
+    fires: [
+      change("ci/run.sh"),
+      change(".githooks/pre-push", { status: "D" }),
+      change("scripts/install-hooks.sh"),
+      change(".github/workflows/ci.yml", { status: "A" }),
+      change(".npmrc", { status: "A", addedLines: ["script-shell=/bin/true"] }),
+      change("lab/x/.npmrc", { status: "A" }),
+    ],
     misses: [change("scripts/generate-ops-data.ts"), change("src/ci.ts")],
   },
   "guardrail-agent-settings": {
@@ -41,6 +48,9 @@ const table: Record<string, Row> = {
       change("lab/preflight-plugin/skills/node-version/SKILL.md"),
       change("lab/preflight-plugin/.claude-plugin/plugin.json"),
       change("lab/module-2-spec-skill/.claude/settings.json", { status: "A" }),
+      change(".mcp.json", { status: "A" }),
+      change("CLAUDE.local.md", { status: "A" }),
+      change(".devcontainer/devcontainer.json"),
     ],
     misses: [change("docs/claude-notes.md"), change("lab/module-3-agent-proof/README.md")],
   },
@@ -78,8 +88,16 @@ const table: Record<string, Row> = {
   },
   "guardrail-test-config": {
     tier: "High",
-    fires: [change("vitest.config.ts"), change("tsconfig.json")],
-    misses: [change("lab/x/tsconfig.json")],
+    fires: [
+      change("vitest.config.ts"),
+      change("vitest.workspace.ts", { status: "A" }),
+      change("vitest.config.mts", { status: "A" }),
+      change("vite.config.ts", { status: "A" }),
+      change("test/vitest.config.ts", { status: "A" }),
+      change("tsconfig.json"),
+      change("tsconfig.build.json", { status: "A" }),
+    ],
+    misses: [change("lab/x/tsconfig.json"), change("src/vitest-helpers.ts")],
   },
   "guardrail-evals": {
     tier: "High",
@@ -99,6 +117,7 @@ const table: Record<string, Row> = {
       change("test/queue.test.ts", { status: "D" }),
       change("src/sync/x.test.ts", { status: "D" }),
       change("archive/queue.test.ts.bak", { status: "R", oldPath: "test/queue.test.ts" }),
+      change("test/queue.test.ts.disabled", { status: "R", oldPath: "test/queue.test.ts" }),
     ],
     misses: [change("test/queue.test.ts"), change("test/queue.test.ts", { status: "R", oldPath: "test/q.test.ts" })],
   },
@@ -116,6 +135,8 @@ const table: Record<string, Row> = {
       change("test/a.test.ts", { addedLines: ['  test.sequential.only("x", () => {'] }),
       change("test/a.test.ts", { addedLines: ['  test.fails("x", () => {'] }),
       change("test/a.test.ts", { addedLines: ['  describe.skipIf(ci)("x", () => {'] }),
+      change("test/a.test.ts", { addedLines: ['  it("x", (ctx) => { ctx.skip();'] }),
+      change("test/a.test.ts", { addedLines: ['describe("one", () => { it["skip"]("one", () => {'] }),
     ],
     misses: [
       change("test/a.test.ts", { removedLines: ['  it.skip("x", () => {'], addedLines: ['  it("x", () => {'] }),
@@ -127,9 +148,14 @@ const table: Record<string, Row> = {
     fires: [
       change("test/queue.test.ts", { removedLines: ['  it("retries on 429", async () => {'] }),
       change("test/queue.test.ts", { removedLines: ['it("a", () => {', 'it("b", () => {'], addedLines: ['it("c", () => {'] }),
-      change("src/x.test.ts", { removedLines: ['  describe.each(cases)("x", () => {'] }),
+      change("src/x.test.ts", { removedLines: ['  it.each(cases)("x", () => {'] }),
+      change("test/a.test.ts", {
+        removedLines: ['it("one", () => { expect(1).toBe(1); });'],
+        addedLines: ['describe("one", () => { it["skip"]("one", () => { expect(1).toBe(1); }); });'],
+      }),
     ],
     misses: [
+      change("test/queue.test.ts", { removedLines: ['  describe("old", () => {'], addedLines: ['  describe("new", () => {'] }),
       change("test/queue.test.ts", { removedLines: ['  it("old name", () => {'], addedLines: ['  it("new name", () => {'] }),
       change("test/queue.test.ts", { addedLines: ['  it("new", () => {'] }),
       change("test/helpers.ts", { addedLines: [] }),
@@ -141,6 +167,8 @@ const table: Record<string, Row> = {
       change("test/queue.test.ts", { removedLines: ["    expect(calls).toHaveLength(1);"] }),
       change("test/queue.test.ts", { removedLines: ["expect(a).toBe(1);", "expect.soft(b).toBe(2);"], addedLines: ["expect(a).toBe(1);"] }),
       change("test/helpers.ts", { removedLines: ["  assert.equal(x, 1);"] }),
+      change("test/a.test.ts", { removedLines: ["  expect(a).toBe(1);"], addedLines: ["  // expect(a).toBe(1);"] }),
+      change("test/a.test.ts", { removedLines: ["  await expect(p).rejects.toThrow();"] }),
     ],
     misses: [
       change("test/queue.test.ts", { removedLines: ["expect(a).toBe(1);"], addedLines: ["expect(a).toBe(2);"] }),
@@ -240,10 +268,10 @@ const table: Record<string, Row> = {
     fires: [change("docs/architecture.md"), change("intent/eng-1/spec.md", { status: "A" }), change("tickets/ENG-1.md"), change("ops/logs/x.jsonl"), change("README.md"), change("lab/module-3-agent-proof/README.md")],
     misses: [change("src/README.md"), change("lab/module-2-spec-skill/evals-triggers/spec-draft/prompt.md"), change("lab/preflight-plugin/skills/node-version/SKILL.md")],
   },
-  "tests-added-or-changed": {
+  "tests-added": {
     tier: "Low",
-    fires: [change("test/new.test.ts", { status: "A" }), change("test/queue.test.ts"), change("src/sync/x.test.ts")],
-    misses: [change("src/sync/x.ts"), change("test/helpers.ts")],
+    fires: [change("test/new.test.ts", { status: "A" }), change("src/sync/x.test.ts", { status: "A" }), change("test/b.test.ts", { status: "R", oldPath: "old/b.ts" })],
+    misses: [change("src/sync/x.ts", { status: "A" }), change("test/helpers.ts", { status: "A" }), change("test/queue.test.ts"), change("test/b.test.ts", { status: "R", oldPath: "test/a.test.ts" })],
   },
   scenarios: {
     tier: "Low",
