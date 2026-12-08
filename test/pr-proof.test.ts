@@ -390,6 +390,6 @@ describe("pr-proof: rendering edge cases", () => {
     expect(idPattern("AC1").test("ac 01 works")).toBe(true);
     expect(idPattern("AC1").test("AC12: other")).toBe(false);
     expect(idPattern("AC2b").test("AC2b: part b")).toBe(true);
-    expect(idPattern("X9").test("X9 named")).toBe(true);
+    expect(idPattern("AC3#2").test("AC3 named")).toBe(false); // a repeated id links nothing by name
   });
 });

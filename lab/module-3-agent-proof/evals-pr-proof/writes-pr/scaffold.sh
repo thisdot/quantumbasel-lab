@@ -43,6 +43,13 @@ export function words(s: string): string[] {
   return s.split(/\s+/).filter(Boolean);
 }
 END
+# The helper exists on main as an unfinished stub, so the branch modifies it
+# and its tests fail by assertion (not by a missing import) without the change.
+cat > src/shout.ts <<'END'
+export function shout(text: string): string {
+  return `${text}!`;
+}
+END
 cat > test/words.test.ts <<'END'
 import { expect, it } from "vitest";
 import { words } from "../src/words.js";

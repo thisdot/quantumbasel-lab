@@ -79,10 +79,16 @@ function relative(path: string, root: string): string {
   return path;
 }
 
-/** The outcome of one named test in a run, treating a file that failed to load as failed. */
-export function outcome(run: TestRun, test: TestCase): TestStatus | "missing" {
+export type Outcome = TestStatus | "failed to load" | "missing";
+
+/**
+ * The outcome of one named test in a run. A file that failed to load is
+ * kept apart from a failed assertion: every test in that file "fails",
+ * including ones that never depended on the change.
+ */
+export function outcome(run: TestRun, test: TestCase): Outcome {
   const found = run.tests.find((t) => t.file === test.file && t.name === test.name);
   if (found) return found.status;
-  if (run.failedFiles.includes(test.file)) return "failed";
+  if (run.failedFiles.includes(test.file)) return "failed to load";
   return "missing";
 }

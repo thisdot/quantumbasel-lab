@@ -13,12 +13,12 @@
  * Exit codes: 0 written; 1 written, but --require-proof was given and a
  * criterion is not proven (or the spec has none); 2 could not run.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseCriteria } from "./criteria.js";
 import { branchFacts, isTestFile, revertCheck, type TestRunner } from "./git.js";
-import { readCi, readGateHistory, readProofMap, readRisk, summariseRecord } from "./inputs.js";
+import { readCi, readGateHistory, readProofMap, readRisk, summariseRecordIn } from "./inputs.js";
 import { lookHere, proveCriteria, renderMarkdown, type Report } from "./report.js";
 import { runVitest } from "./tests.js";
 
@@ -109,6 +109,10 @@ export function writeProof(o: Options, cwd: string, runTests: TestRunner = runVi
   const defaultMap = join("var", "pr-proof", ticket, "proof-map.json");
   const mapPath = o.map ?? (existsSync(at(defaultMap)) ? defaultMap : undefined);
 
+  // A failed run must not leave an older PR body looking current.
+  rmSync(at(outPath), { force: true });
+  rmSync(join(dirname(at(outPath)), "evidence.json"), { force: true });
+
   const criteria = parseCriteria(readFileSync(at(specPath), "utf8"));
   let facts;
   try {
@@ -124,14 +128,14 @@ export function writeProof(o: Options, cwd: string, runTests: TestRunner = runVi
   const partial: Omit<Report, "lookHere"> = {
     ticket,
     specPath,
-    criteria: proveCriteria(criteria, check, map, (p) => ({ ...summariseRecord(at(p)), path: p }), new Set(facts.changed.filter((f) => isTestFile(f.path)).map((f) => f.path))),
+    criteria: proveCriteria(criteria, check, map, (p) => summariseRecordIn(cwd, p), new Set(facts.changed.filter((f) => isTestFile(f.path)).map((f) => f.path))),
     facts,
     check,
     risk: withSource(readRisk(riskPath && at(riskPath)), riskPath),
     gates: readGateHistory(o.gateHistory && at(o.gateHistory)),
     ci: readCi(at(join("ci", "last-run.json"))),
-    scenarios: o.scenarios.map((s) => ({ ...summariseRecord(at(join("var", s))), path: join("var", s) })),
-    explorations: o.explorations.map((e) => ({ ...summariseRecord(at(e)), path: e })),
+    scenarios: o.scenarios.map((s) => summariseRecordIn(cwd, join("var", s))),
+    explorations: o.explorations.map((e) => summariseRecordIn(cwd, e)),
     openFinds: map.openFinds,
   };
   const report: Report = { ...partial, lookHere: lookHere(partial) };
@@ -140,9 +144,10 @@ export function writeProof(o: Options, cwd: string, runTests: TestRunner = runVi
   writeFileSync(at(outPath), renderMarkdown(report));
   writeFileSync(join(dirname(at(outPath)), "evidence.json"), `${JSON.stringify(report, null, 2)}\n`);
 
-  const proven = report.criteria.filter((c) => c.status === "proven" || c.status === "record-only").length;
-  const stdout = `Wrote ${outPath}: ${proven} of ${criteria.length} criteria proven or on record, ${report.lookHere.length} item(s) under "Look here".\n`;
-  const exitCode = o.requireProof && (criteria.length === 0 || proven < criteria.length) ? 1 : 0;
+  const proven = report.criteria.filter((c) => c.status === "proven").length;
+  const weaker = report.criteria.filter((c) => c.status === "record-only" || c.status === "load-only").length;
+  const stdout = `Wrote ${outPath}: ${proven} of ${criteria.length} criteria proven by a test${weaker ? `, ${weaker} by weaker evidence` : ""}, ${report.lookHere.length} item(s) under "Look here".\n`;
+  const exitCode = o.requireProof && (criteria.length === 0 || proven + weaker < criteria.length) ? 1 : 0;
   return { exitCode, stdout, stderr, outPath, report };
 }
 

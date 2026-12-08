@@ -111,10 +111,10 @@ describe("pr-proof command line", () => {
     const result = writeProof(parseArgs(["--ticket", "ENG-7", "--scenario", "black-friday", "--exploration", "var/explore", "--gate-history", "var/gates.json", "--require-proof"]), repo, runner);
 
     expect(result.exitCode).toBe(1); // AC2 and AC3 are not proven
-    expect(result.stdout).toBe('Wrote var/pr-proof/ENG-7/pr.md: 1 of 3 criteria proven or on record, 7 item(s) under "Look here".\n');
+    expect(result.stdout).toBe('Wrote var/pr-proof/ENG-7/pr.md: 1 of 3 criteria proven by a test, 7 item(s) under "Look here".\n');
     const md = readFileSync(join(repo, "var/pr-proof/ENG-7/pr.md"), "utf8");
     expect(md).toContain("**Risk:** **Low** (from `var/assess/work/risk.json`)");
-    expect(md).toContain("| AC1 | The feature is new. | ✅ Proven |");
+    expect(md).toContain("| AC1 | The feature is new. | ✅ Proven | `test/feature.test.ts > feature > AC1: is new`: passes, fails when reverted |");
     expect(md).toContain("| AC2 | Old behaviour still works. | ❌ Not proven |");
     expect(md).toContain("| AC3 | Nobody has proved this. | ❌ Unproven | none |");
     expect(md).toContain("- **Scenario** `var/black-friday`: alerts.jsonl 1 lines; mailchimp.calls.jsonl 2 lines (1× 429).");
@@ -189,7 +189,7 @@ describe("pr-proof test runs", () => {
       ],
     });
     expect(outcome(run, { file: "test/a.test.ts", name: "a > works", status: "passed" })).toBe("passed");
-    expect(outcome(run, { file: "test/b.test.ts", name: "b > gone", status: "passed" })).toBe("failed");
+    expect(outcome(run, { file: "test/b.test.ts", name: "b > gone", status: "passed" })).toBe("failed to load");
     expect(outcome(run, { file: "test/z.test.ts", name: "z", status: "passed" })).toBe("missing");
   });
 

@@ -8,15 +8,23 @@
  */
 
 export interface Criterion {
-  /** Normalised id, for example "AC3". */
+  /** Normalised id, for example "AC3" or "AC1.2". */
   id: string;
   /** The criterion's text, on one line. */
   text: string;
+  /** Set when the spec gave no id (numbered by position) or repeated one; such ids are not linked by test names. */
+  idProblem?: "no id in the spec" | "id repeated in the spec";
 }
 
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
-const EXPLICIT_ID = /^\s*(?:\*\*|__)?\s*\[?\s*AC[-_ ]?0*(\d+)([a-z]?)\s*\]?\s*(?:\*\*|__)?\s*[:.)\-–—]?\s*(?:\*\*|__)?\s*/i;
+const CHECKBOX = /^\s*\[[ xX]\]\s*/;
+const EXPLICIT_ID = /^\s*(?:\*\*|__)?\s*\[?\s*AC[-_ ]?(\d+(?:\.\d+)*)([a-z]?)(?![0-9a-z]|\.\d)\s*\]?\s*(?:\*\*|__)?\s*[:.)\-–—]?\s*(?:\*\*|__)?\s*/i;
+
+/** "AC01.002b" -> "AC1.2b" */
+export function normaliseId(digits: string, letter = ""): string {
+  return `AC${digits.split(".").map((d) => String(Number(d))).join(".")}${letter.toLowerCase()}`;
+}
 
 export function parseCriteria(spec: string): Criterion[] {
   const lines = spec.split(/\r?\n/);
@@ -29,7 +37,7 @@ export function parseCriteria(spec: string): Criterion[] {
   }
   // No section: fall back to lines that carry an explicit AC id anywhere.
   const tagged = lines
-    .map((line) => line.replace(LIST_ITEM, "$3"))
+    .map((line) => line.replace(LIST_ITEM, "$3").replace(CHECKBOX, ""))
     .filter((line) => EXPLICIT_ID.test(line))
     .map((line) => ({ marker: undefined, text: line.trim() }));
   return withIds(tagged);
@@ -37,9 +45,10 @@ export function parseCriteria(spec: string): Criterion[] {
 
 /** A regex that finds this criterion's id in a test title. */
 export function idPattern(id: string): RegExp {
-  const match = /^AC(\d+)([a-z]?)$/i.exec(id);
-  if (!match) return new RegExp(`\\b${id}\\b`, "i");
-  return new RegExp(`\\bAC[-_ ]?0*${match[1]}${match[2] ?? ""}(?![0-9a-z])`, "i");
+  const match = /^AC(\d+(?:\.\d+)*)([a-z]?)$/i.exec(id);
+  if (!match) return /(?!)/; // ids the spec didn't give can't be named by a test
+  const digits = match[1]!.split(".").map((d) => `0*${d}`).join("\\.");
+  return new RegExp(`\\bAC[-_ ]?${digits}${match[2] ?? ""}(?![0-9a-z]|\\.\\d)`, "i");
 }
 
 function acceptanceSection(lines: string[]): string[] | undefined {
@@ -113,24 +122,36 @@ function tableRows(body: string[]): RawItem[] {
 }
 
 function withIds(items: RawItem[]): Criterion[] {
-  const used = new Set<string>();
-  const result: Criterion[] = [];
-  items.forEach((item, index) => {
-    let id: string | undefined;
-    let text = item.text;
+  // First the ids the spec gives, so a criterion numbered by position never
+  // takes an id the spec gave another one.
+  const given = items.map((item) => {
+    const text = item.text.replace(CHECKBOX, "");
     const explicit = EXPLICIT_ID.exec(text);
-    if (explicit) {
-      id = `AC${explicit[1]}${(explicit[2] ?? "").toLowerCase()}`;
-      text = text.slice(explicit[0].length);
-    } else if (item.marker && /^(AC[-_ ]?)?\d+[a-z]?[.)]?$/i.test(item.marker)) {
-      const digits = /(\d+)([a-z]?)/i.exec(item.marker)!;
-      id = `AC${Number(digits[1])}${(digits[2] ?? "").toLowerCase()}`;
-    }
-    if (!id || used.has(id)) id = nextFreeId(used, index + 1);
-    used.add(id);
-    result.push({ id, text: text.replace(/\s+/g, " ").trim() });
+    if (explicit) return { id: normaliseId(explicit[1]!, explicit[2]), text: text.slice(explicit[0].length) };
+    const marker = item.marker ? /^(?:AC[-_ ]?)?(\d+(?:\.\d+)*)([a-z]?)[.)]?$/i.exec(item.marker) : null;
+    if (marker) return { id: normaliseId(marker[1]!, marker[2]), text };
+    return { id: undefined, text };
   });
-  return result.filter((c) => c.text !== "");
+  const used = new Set(given.map((g) => g.id).filter((id): id is string => id !== undefined));
+  const seen = new Map<string, number>();
+  const result: Criterion[] = [];
+  given.forEach((g, index) => {
+    const text = g.text.replace(/\s+/g, " ").trim();
+    if (text === "") return;
+    if (g.id === undefined) {
+      const id = nextFreeId(used, index + 1);
+      used.add(id);
+      result.push({ id, text, idProblem: "no id in the spec" });
+      return;
+    }
+    const count = (seen.get(g.id) ?? 0) + 1;
+    seen.set(g.id, count);
+    if (count === 1) result.push({ id: g.id, text });
+    else result.push({ id: `${g.id}#${count}`, text, idProblem: "id repeated in the spec" });
+  });
+  // The first of a repeated id is just as ambiguous as the rest.
+  for (const c of result) if (!c.idProblem && (seen.get(c.id) ?? 0) > 1) c.idProblem = "id repeated in the spec";
+  return result;
 }
 
 function nextFreeId(used: Set<string>, start: number): string {

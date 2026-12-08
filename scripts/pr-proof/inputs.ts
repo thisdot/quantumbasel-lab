@@ -4,8 +4,8 @@
  * records. Each reader accepts a few likely shapes and says plainly when an
  * input is missing or unreadable instead of guessing.
  */
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
 
 // ---------- risk ----------
 
@@ -37,6 +37,8 @@ export type Risk =
       undecided?: string[];
       /** Commit the assessment rated. */
       commit?: string;
+      /** The tier the assessment stated, when a rule tier in it was higher (the higher one is shown). */
+      statedTier?: string;
     }
   | { state: "missing"; source?: string }
   | { state: "unreadable"; source: string; error: string };
@@ -77,10 +79,17 @@ export function normaliseRisk(data: unknown, source: string): Risk {
     };
   });
   const ruleTier = firstString(holder, ["ruleTier"]);
+  // Never show less than a rule set: the stated tier, the rules' tier, any
+  // rule reason's tier and a tier at the top level all count; the highest wins.
+  const candidates = [tier, ruleTier, firstString(root, ["tier", "risk", "level", "rating"]), ...reasons.filter((r) => r.source !== "model").map((r) => r.tier)]
+    .filter((t): t is string => typeof t === "string" && TIERS.includes(t.toLowerCase()))
+    .map(capitalise);
+  const highest = candidates.reduce((a, b) => (TIERS.indexOf(b.toLowerCase()) > TIERS.indexOf(a.toLowerCase()) ? b : a), tier);
   const undecided = Array.isArray(holder?.undecided) ? holder.undecided.filter((f): f is string => typeof f === "string") : undefined;
   return {
     state: "assessed",
-    tier,
+    tier: highest,
+    statedTier: highest !== tier ? tier : undefined,
     reasons,
     source,
     ruleTier: ruleTier ? capitalise(ruleTier) : undefined,
@@ -211,20 +220,28 @@ export function normaliseProofMap(data: unknown): ProofMap {
 export interface RecordSummary {
   path: string;
   exists: boolean;
+  /** Why the path was not read, when it was refused (for example outside the repo's var/ and intent/). */
+  refused?: string;
   /** For a folder, the files in it with their line counts. */
   files: Array<{ name: string; lines: number; statusCounts: Record<string, number> }>;
 }
 
 export function summariseRecord(path: string): RecordSummary {
   if (!existsSync(path)) return { path, exists: false, files: [] };
+  // lstat: a link inside a record folder is skipped, never followed or crashed on.
   const paths = statSync(path).isDirectory()
     ? readdirSync(path)
         .sort()
         .map((name) => ({ name, full: join(path, name) }))
-        .filter((f) => statSync(f.full).isFile())
+        .filter((f) => lstatSync(f.full).isFile())
     : [{ name: path, full: path }];
   const files = paths.map(({ name, full }) => {
-    const text = readFileSync(full, "utf8");
+    let text: string;
+    try {
+      text = readFileSync(full, "utf8");
+    } catch {
+      return { name, lines: 0, statusCounts: {} };
+    }
     const lines = text.split("\n").filter((l) => l.trim() !== "");
     const statusCounts: Record<string, number> = {};
     if (name.endsWith(".jsonl")) {
@@ -236,6 +253,18 @@ export function summariseRecord(path: string): RecordSummary {
     return { name, lines: lines.length, statusCounts };
   });
   return { path, exists: true, files };
+}
+
+/**
+ * Reads a record only from the repo's var/ (run output) or intent/ folders,
+ * so a proof map can't cite a file outside the run as evidence.
+ */
+export function summariseRecordIn(root: string, path: string): RecordSummary {
+  const full = resolve(root, path);
+  const rel = relative(resolve(root), full);
+  const inside = ["var", "intent"].some((dir) => rel === dir || rel.startsWith(`${dir}${sep}`));
+  if (!inside) return { path, exists: false, files: [], refused: "outside the repo's var/ and intent/" };
+  return { ...summariseRecord(full), path };
 }
 
 // ---------- helpers ----------

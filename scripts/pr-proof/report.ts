@@ -6,13 +6,14 @@
  */
 import { idPattern, type Criterion } from "./criteria.js";
 import type { BranchFacts, RevertCheck } from "./git.js";
-import { outcome, type TestCase, type TestStatus } from "./tests.js";
+import { outcome, type Outcome, type TestCase, type TestStatus } from "./tests.js";
 import { gatePassed, type CiResult, type GateHistory, type ProofMap, type RecordSummary, type Risk } from "./inputs.js";
 
 /** Paths whose change a reviewer must always see (the guardrails and the rules the branch is judged by). */
 export const GUARDED_PATHS = [
   ".githooks/",
   ".github/",
+  ".gitattributes",
   "ci/",
   "scripts/install-hooks.sh",
   ".claude/",
@@ -29,12 +30,12 @@ export const GUARDED_PATHS = [
   "demo/",
 ];
 
-export type ProofStatus = "proven" | "failing" | "passes-without-change" | "record-only" | "unproven";
+export type ProofStatus = "proven" | "load-only" | "failing" | "passes-without-change" | "record-only" | "unproven";
 
 export interface TestEvidence {
   test: TestCase;
-  atHead: TestStatus | "missing";
-  reverted: TestStatus | "missing";
+  atHead: Outcome;
+  reverted: Outcome;
   /** How the test was linked to the criterion. */
   via: "id in test name" | "proof map";
 }
@@ -84,7 +85,9 @@ export function proveCriteria(
     };
 
     const pattern = idPattern(criterion.id);
-    for (const test of check.atHead.tests) if ((!changedTestFiles || changedTestFiles.has(test.file)) && pattern.test(test.name)) addTest(test, "id in test name");
+    if (!criterion.idProblem) {
+      for (const test of check.atHead.tests) if ((!changedTestFiles || changedTestFiles.has(test.file)) && pattern.test(test.name)) addTest(test, "id in test name");
+    }
 
     const claim = map.criteria[criterion.id];
     for (const wanted of claim?.tests ?? []) {
@@ -100,9 +103,11 @@ export function proveCriteria(
 }
 
 function statusOf(tests: TestEvidence[], records: RecordSummary[]): ProofStatus {
-  if (tests.some((t) => t.atHead === "passed" && t.reverted === "failed")) return "proven";
-  if (tests.some((t) => t.atHead === "failed" || t.atHead === "missing")) return "failing";
-  if (tests.some((t) => t.atHead === "passed")) return "passes-without-change";
+  // Any linked test that doesn't pass at head outweighs one that does.
+  if (tests.some((t) => t.atHead !== "passed")) return "failing";
+  if (tests.some((t) => t.reverted === "failed")) return "proven";
+  if (tests.some((t) => t.reverted === "failed to load")) return "load-only";
+  if (tests.length > 0) return "passes-without-change";
   if (records.some((r) => r.exists)) return "record-only";
   return "unproven";
 }
@@ -120,13 +125,15 @@ export function lookHere(r: Omit<Report, "lookHere">): string[] {
   const items: string[] = [];
   const { facts, check, risk, gates, ci } = r;
 
+  if (facts.baseNote) items.push(facts.baseNote);
   if (r.criteria.length === 0) items.push(`No acceptance criteria found in \`${r.specPath}\`, so nothing below is proven against the spec.`);
 
   if (risk.state === "missing") items.push("Risk tier not assessed: no risk file was given or it does not exist.");
-  else if (risk.state === "unreadable") items.push(`Risk file \`${risk.source}\` could not be read (${risk.error}); treat the branch as unrated.`);
+  else if (risk.state === "unreadable") items.push(`Risk file \`${risk.source}\` could not be read (${inline(risk.error)}); treat the branch as unrated.`);
   else {
     const high = risk.reasons.filter((x) => x.tier === undefined || x.tier === "High");
-    if (risk.tier === "High") items.push(`Risk tier is **High**: ${high.map((x) => x.reason).join("; ") || "no reasons given"}.`);
+    if (risk.tier === "High") items.push(`Risk tier is **High**: ${high.map((x) => inline(x.reason)).join("; ") || "no reasons given"}.`);
+    if (risk.statedTier) items.push(`The assessment states **${risk.statedTier}**, below a tier its rules set; **${risk.tier}** is shown.`);
     if (risk.judgment === "pending") {
       items.push(`Risk tier is a lower bound: no judgment yet for ${risk.undecided?.length ? risk.undecided.map(code).join(", ") : "the files no rule decided"}.`);
     }
@@ -135,11 +142,11 @@ export function lookHere(r: Omit<Report, "lookHere">): string[] {
     }
   }
 
-  if (gates.state === "unreadable") items.push(`Gate history \`${gates.source}\` could not be read (${gates.error}).`);
+  if (gates.state === "unreadable") items.push(`Gate history \`${gates.source}\` could not be read (${inline(gates.error)}).`);
   if (gates.state === "read") {
     for (const g of gates.gates) {
-      if (!gatePassed(g.status)) items.push(`Gate **${g.stage}** did not pass (${g.status})${g.detail ? `: ${g.detail}` : ""}.`);
-      else if (g.attempts > 1) items.push(`Gate **${g.stage}** needed ${g.attempts - 1} ${g.attempts === 2 ? "retry" : "retries"}${g.detail ? `: ${g.detail}` : ""}.`);
+      if (!gatePassed(g.status)) items.push(`Gate **${inline(g.stage)}** did not pass (${inline(g.status)})${g.detail ? `: ${inline(g.detail)}` : ""}.`);
+      else if (g.attempts > 1) items.push(`Gate **${inline(g.stage)}** needed ${g.attempts - 1} ${g.attempts === 2 ? "retry" : "retries"}${g.detail ? `: ${inline(g.detail)}` : ""}.`);
     }
   }
 
@@ -153,7 +160,7 @@ export function lookHere(r: Omit<Report, "lookHere">): string[] {
 
   if (!check.atHead.ran) items.push(`The tests could not be run at the branch head: ${check.atHead.error ?? "no result"}.`);
   const failingAtHead = check.atHead.tests.filter((t) => t.status === "failed");
-  if (failingAtHead.length > 0) items.push(`${failingAtHead.length} test(s) fail at the branch head: ${failingAtHead.map((t) => `\`${t.name}\``).join(", ")}.`);
+  if (failingAtHead.length > 0) items.push(`${failingAtHead.length} test(s) fail at the branch head: ${failingAtHead.map((t) => code(t.name)).join(", ")}.`);
   if (check.atHead.failedFiles.length > 0) items.push(`Test file(s) fail to load at the branch head: ${check.atHead.failedFiles.map(code).join(", ")}.`);
   const skippedAtHead = check.atHead.tests.filter((t) => t.status === "skipped");
   if (skippedAtHead.length > 0) items.push(`${skippedAtHead.length} test(s) skipped at the branch head.`);
@@ -163,25 +170,29 @@ export function lookHere(r: Omit<Report, "lookHere">): string[] {
 
   const guarded = facts.changed.filter((f) => GUARDED_PATHS.some((g) => (g.endsWith("/") ? f.path.startsWith(g) || f.fromPath?.startsWith(g) : f.path === g || f.fromPath === g)));
   if (guarded.length > 0) items.push(`Touches guarded or config files: ${guarded.map((f) => code(f.path)).join(", ")}.`);
-  for (const line of facts.skippedOrFocused) items.push(`Adds a skipped or focused test: \`${line}\`.`);
+  for (const line of facts.skippedOrFocused) items.push(`Adds a skipped or focused test: ${code(line)}.`);
   if (facts.removedTestLines.length > 0) items.push(`Removes or rewrites tests: ${facts.removedTestLines.map(code).join(", ")}.`);
 
   for (const c of r.criteria) {
     const id = `**${c.criterion.id}**`;
+    if (c.criterion.idProblem === "no id in the spec") items.push(`${id}: the spec gives this criterion no id, so it was numbered by position and only the proof map can link tests to it.`);
+    if (c.criterion.idProblem === "id repeated in the spec") items.push(`${id}: the spec uses this id more than once, so only the proof map can link tests to it.`);
+    if (c.status === "load-only") items.push(`${id}: its test(s) only fail without the change because their file no longer loads, which doesn't show the behaviour depends on the change.`);
     if (c.status === "unproven") items.push(`${id} has no proof${c.note ? " (only a note, which is not proof)" : ""}.`);
     if (c.status === "failing") items.push(`${id}: a test linked to it fails at the branch head.`);
     if (c.status === "passes-without-change") items.push(`${id}: its test(s) also pass with the change reverted, so they do not prove it.`);
     if (c.status === "record-only") items.push(`${id} rests on a record, not a test: check the record.`);
-    if (c.missing.length > 0) items.push(`${id} cites evidence that does not exist: ${c.missing.join(", ")}.`);
+    if (c.missing.length > 0) items.push(`${id} cites evidence that does not exist or can't be used: ${c.missing.map(inline).join(", ")}.`);
   }
 
-  for (const s of [...r.scenarios, ...r.explorations]) if (!s.exists) items.push(`Record \`${s.path}\` was given but does not exist.`);
+  for (const s of [...r.scenarios, ...r.explorations]) if (!s.exists) items.push(`Record ${code(s.path)} was given but ${s.refused ? `was refused: ${s.refused}` : "does not exist"}.`);
   if (r.openFinds.length > 0) items.push(`${r.openFinds.length} exploration find(s) left open (see below).`);
   return items;
 }
 
 const STATUS_LABEL: Record<ProofStatus, string> = {
   proven: "✅ Proven",
+  "load-only": "🟡 Load failure only",
   "record-only": "🟡 Record only",
   "passes-without-change": "❌ Not proven",
   failing: "❌ Failing",
@@ -194,17 +205,18 @@ export function renderMarkdown(r: Report): string {
   const head = facts.headCommit.slice(0, 7);
   const base = facts.baseCommit.slice(0, 7);
   const count = (s: ProofStatus) => r.criteria.filter((c) => c.status === s).length;
-  const notProven = r.criteria.length - count("proven") - count("record-only");
+  const notProven = r.criteria.length - count("proven") - count("record-only") - count("load-only");
 
   out.push(`# ${r.ticket}: proof for review`, "");
   out.push(`Branch \`${facts.head}\` at \`${head}\`, compared with \`${facts.base}\` at \`${base}\`. Spec: \`${r.specPath}\`.`, "");
   out.push(`**Risk:** ${riskLine(r.risk)}`, "");
   if (r.risk.state === "assessed" && r.risk.reasons.length > 0) {
-    for (const reason of r.risk.reasons) out.push(`- ${reason.tier ? `${reason.tier}${reason.source === "model" ? " (model)" : ""}: ` : ""}${reason.reason}${reason.files.length ? ` (${reason.files.map(code).join(", ")})` : ""}`);
+    for (const reason of r.risk.reasons) out.push(`- ${reason.tier ? `${reason.tier}${reason.source === "model" ? " (model)" : ""}: ` : ""}${inline(reason.reason)}${reason.files.length ? ` (${reason.files.map(code).join(", ")})` : ""}`);
     out.push("");
   }
   out.push(
     `**Criteria:** ${count("proven")} of ${r.criteria.length} proven by a test that fails when the change is reverted` +
+      (count("load-only") ? `, ${count("load-only")} only by a test file that no longer loads` : "") +
       (count("record-only") ? `, ${count("record-only")} on record only` : "") +
       (notProven ? `, **${notProven} not proven**` : "") +
       ".",
@@ -213,13 +225,13 @@ export function renderMarkdown(r: Report): string {
 
   out.push("## Look here", "");
   if (r.lookHere.length === 0) out.push("Nothing unusual found.");
-  for (const item of r.lookHere) out.push(`- ${item}`);
+  for (const item of r.lookHere) out.push(`- ${item.replace(/[\r\n]+/g, " ")}`);
   out.push("");
 
   out.push("## Acceptance criteria", "");
   if (r.criteria.length > 0) {
     out.push("| | Criterion | Status | Proof |", "| --- | --- | --- | --- |");
-    for (const c of r.criteria) out.push(`| ${c.criterion.id} | ${cell(shorten(c.criterion.text, 140))} | ${STATUS_LABEL[c.status]} | ${cell(proofCell(c))} |`);
+    for (const c of r.criteria) out.push(`| ${cell(c.criterion.id)} | ${cell(shorten(c.criterion.text, 140))} | ${STATUS_LABEL[c.status]} | ${proofCell(c)} |`);
     out.push("");
   } else {
     out.push("None found in the spec.", "");
@@ -249,7 +261,7 @@ export function renderMarkdown(r: Report): string {
 
   if (r.openFinds.length > 0) {
     out.push("## Exploration finds not fixed on this branch", "");
-    for (const f of r.openFinds) out.push(`- ${f.summary}${f.record ? ` (${code(f.record)})` : ""}`);
+    for (const f of r.openFinds) out.push(`- ${inline(f.summary)}${f.record ? ` (${code(f.record)})` : ""}`);
     out.push("");
   }
 
@@ -277,14 +289,16 @@ function proofCell(c: CriterionProof): string {
     const verdict =
       t.atHead === "passed" && t.reverted === "failed"
         ? "passes, fails when reverted"
-        : t.atHead === "passed"
-          ? `passes, still ${t.reverted} when reverted`
-          : `${t.atHead} at head`;
-    parts.push(`\`${t.test.file} > ${t.test.name}\`: ${verdict}`);
+        : t.atHead === "passed" && t.reverted === "failed to load"
+          ? "passes; its file fails to load when reverted"
+          : t.atHead === "passed"
+            ? `passes, still ${t.reverted} when reverted`
+            : `${t.atHead} at head`;
+    parts.push(`${code(`${t.test.file} > ${t.test.name}`)}: ${verdict}`);
   }
-  for (const rec of c.records) parts.push(rec.exists ? `record \`${rec.path}\`` : `record \`${rec.path}\` (missing)`);
-  for (const m of c.missing.filter((m) => m.startsWith("test"))) parts.push(`${m} (not found)`);
-  if (c.note) parts.push(`note (not proof): ${shorten(c.note, 120)}`);
+  for (const rec of c.records) parts.push(rec.exists ? `record ${code(rec.path)}` : `record ${code(rec.path)} (${rec.refused ? "refused" : "missing"})`);
+  for (const m of c.missing.filter((m) => m.startsWith("test"))) parts.push(`${inline(m)} (not found)`);
+  if (c.note) parts.push(`note (not proof): ${inline(shorten(c.note, 120))}`);
   return parts.length ? parts.join("<br>") : "none";
 }
 
@@ -316,12 +330,26 @@ function recordLine(r: RecordSummary): string {
   return `\`${r.path}\`: ${files.join("; ") || "empty"}.`;
 }
 
+/**
+ * Text from outside (spec, test names, gate details, reasons, finds) goes in
+ * on one line with HTML and Markdown block syntax defused, so it can't add
+ * rows, headings or comments that hide the real content.
+ */
+export function inline(s: string): string {
+  return s
+    .replace(/[\r\n]+/g, " ")
+    .replace(/</g, "&lt;")
+    .replace(/\|/g, "\\|");
+}
+
 function code(s: string): string {
-  return `\`${s}\``;
+  const flat = s.replace(/[\r\n]+/g, " ").replace(/\|/g, "\\|");
+  const ticks = flat.includes("`") ? "``" : "`";
+  return `${ticks}${ticks === "``" ? " " : ""}${flat}${ticks === "``" ? " " : ""}${ticks}`;
 }
 
 function cell(s: string): string {
-  return s.replace(/\|/g, "\\|").replace(/\n/g, " ");
+  return inline(s);
 }
 
 function shorten(s: string, max: number): string {
