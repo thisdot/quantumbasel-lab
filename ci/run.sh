@@ -6,6 +6,10 @@
 #                   writer uses this: it runs the tests itself, at the branch head.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+# A git hook runs this with GIT_DIR and friends set to the repo being pushed.
+# Tests that build temp repos would inherit them and commit into this repo
+# (and its other worktrees), so clear them; git finds the repo from here.
+unset $(git rev-parse --local-env-vars 2>/dev/null)
 
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 results=()
