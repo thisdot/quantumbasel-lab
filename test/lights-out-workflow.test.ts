@@ -58,7 +58,7 @@ describe("lights-out workflow", () => {
     expect(gateCalls).toEqual(["gate: prepare #1", "gate: spec #1", "gate: implement #1", "gate: assess #1", "gate: prove #1"]);
     expect(calls.find((c) => c.label === "gate: prove #1")!.prompt).toMatch(/--tier Medium --precheck/);
     expect(result).toMatch(/PR Markdown: var\/pr-proof\/ENG-1\/pr.md/);
-    expect(result).toMatch(/no retries/);
+    expect(result).toMatch(/no gate failed/);
   });
 
   it("verifies a Low branch without exploring", async () => {
@@ -109,7 +109,7 @@ describe("lights-out workflow", () => {
     expect(builds.map((c) => c.label)).toEqual(["implement #1", "implement #2", "implement #3", "implement #4"]);
     expect(builds[1]!.prompt).not.toMatch(/per merchant/);
     expect(builds[2]!.prompt).toMatch(/per merchant/);
-    expect(second.result).toMatch(/retries: implement 3/);
+    expect(second.result).toMatch(/failed gates: implement 3/);
   });
 
   it("sends exploration finds to the builder once, and their open finds on to the proof map", async () => {
@@ -129,6 +129,31 @@ describe("lights-out workflow", () => {
     const map = calls.find((c) => c.label === "proof map #1")!.prompt;
     expect(map).toMatch(/AC2 \(unproven\)/);
     expect(map).toMatch(/Out of scope: renewals/);
+  });
+
+  it("rates the head again after fixing finds, raising the tier but never lowering it", async () => {
+    const tiers = ["Medium", "High"];
+    let assessed = 0;
+    const gates: GateFn = (check, _attempt, command) => {
+      if (check === "assess") return { pass: true, facts: { tier: tiers[assessed++] } };
+      if (check === "prove") return { pass: true, facts: { tier: /--tier (\w+)/.exec(command)![1], pr: "pr.md" } };
+      return { pass: true };
+    };
+    const { gateCalls, result, calls } = await runWorkflow("ENG-1", gates, {
+      "lights-out-explorer": () => ({ finds: [{ title: "Old tick re-prompts", testFile: "test/explore-ENG-1.test.ts", testName: "t" }] }),
+    });
+    expect(gateCalls.filter((l) => l.startsWith("gate: assess"))).toHaveLength(2);
+    expect(gateCalls.indexOf(gateCalls.filter((l) => l.startsWith("gate: assess"))[1]!)).toBeGreaterThan(gateCalls.findIndex((l) => l.startsWith("gate: implement #2")));
+    expect(calls.filter((c) => c.agentType === "lights-out-gate" && c.prompt.includes("gate -- prove")).every((c) => c.prompt.includes("--tier High"))).toBe(true);
+    expect(result).toMatch(/Risk tier: High/);
+    expect(result).toMatch(/no gate failed/);
+
+    tiers.splice(0, 2, "High", "Low");
+    assessed = 0;
+    const again = await runWorkflow("ENG-1", gates, {
+      "lights-out-explorer": () => ({ finds: [{ title: "x", testFile: "t", testName: "t" }] }),
+    });
+    expect(again.result).toMatch(/Risk tier: High/);
   });
 
   it("asks the assessor only for files no rule decided, then re-rates", async () => {
@@ -199,7 +224,7 @@ describe("lights-out workflow", () => {
     )) as string;
     expect(labels.filter((l) => l.startsWith("gate: spec"))).toEqual(["gate: spec #1", "gate: spec #1 (ask 2)", "gate: spec #1 (ask 3)"]);
     expect(labels.filter((l) => l.startsWith("spec "))).toEqual(["spec #1"]);
-    expect(result).toMatch(/no retries/);
+    expect(result).toMatch(/no gate failed/);
   });
 
   it("counts a gate that never ran as a failure after three asks, and says so in the problems", async () => {

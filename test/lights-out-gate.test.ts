@@ -255,6 +255,18 @@ describe("prove: the one full check, scaled by tier", () => {
     return { code: 0, output: "" };
   };
 
+  it("gives the proof writer a gate history that includes this prove run", () => {
+    const cwd = built();
+    write(cwd, "var/lights-out/ENG-1/gate-log.jsonl", [{ check: "implement", attempt: 1, precheck: false, status: "pass", failures: [] }, { check: "implement", attempt: 2, precheck: false, status: "pass", failures: [] }].map((e) => JSON.stringify(e)).join("\n") + "\n");
+    let seen = "";
+    const f = fakeRunner({ proof: (args, dir) => ((seen = readFileSync(join(dir, "var/lights-out/ENG-1/gates.json"), "utf8")), proof(args, dir)) });
+    runGate(opts("prove", { tier: "Low" }), cwd, f.run);
+    expect(JSON.parse(seen).stages).toEqual([
+      { stage: "implement", attempts: 2, status: "pass", reason: "ran 2 times, passed each time" },
+      { stage: "prove", attempts: 1, status: "this report" },
+    ]);
+  });
+
   it("runs only the proof writer on a Low branch", () => {
     const cwd = built();
     const f = fakeRunner({ proof });
@@ -338,7 +350,7 @@ describe("history", () => {
     runGate(opts("stop", { stage: "implement", problems: ["implement: the guard blocked src/lab-environment.ts, which the spec says to change"] }), cwd, fakeRunner().run);
     expect(summarise(entries.slice(2).map((e) => ({ ...e, failures: [...e.failures] })))).toEqual([
       { stage: "prepare", attempts: 1, status: "pass" },
-      { stage: "implement", attempts: 2, status: "pass", reason: "passed on attempt 2" },
+      { stage: "implement", attempts: 2, status: "pass", reason: "passed after 1 failed attempt" },
       { stage: "prove", attempts: 1, status: "pass" },
     ]);
     const report = readFileSync(join(cwd, "var/lights-out/ENG-1/needs-human.md"), "utf8");

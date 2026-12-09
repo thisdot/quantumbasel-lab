@@ -392,6 +392,11 @@ function prove(c: Ctx): void {
   if (existsSync(join(c.cwd, risk))) args.push("--risk", risk);
   if (existsSync(join(c.cwd, explorationPath(c.o.ticket)))) args.push("--exploration", explorationPath(c.o.ticket));
   for (const name of scenarios) args.push("--scenario", name);
+  // The gate history pr-proof prints is written before this check's own entry, so add prove as "this report".
+  const history = summarise(readLog(c.cwd, c.o.ticket)).filter((g) => g.stage !== "prove");
+  const proveRuns = readLog(c.cwd, c.o.ticket).filter((e) => e.check === "prove" && !(e.precheck && e.status !== "pass")).length + 1;
+  mkdirSync(join(c.cwd, "var", "lights-out", c.o.ticket), { recursive: true });
+  writeFileSync(join(c.cwd, "var", "lights-out", c.o.ticket, "gates.json"), `${JSON.stringify({ stages: [...history, { stage: "prove", attempts: proveRuns, status: "this report" }] }, null, 2)}\n`);
   const r = c.run("node", args, c.cwd);
   const pr = join("var", "pr-proof", ticket, "pr.md");
   c.facts.pr = existsSync(join(c.cwd, pr)) ? pr : null;
@@ -460,14 +465,19 @@ export function readLog(cwd: string, ticket: string): LogEntry[] {
  */
 export function summarise(entries: LogEntry[]): Array<{ stage: string; attempts: number; status: string; reason?: string }> {
   const rows = new Map<string, { stage: string; attempts: number; status: string; reason?: string }>();
+  const failed = new Map<string, number>();
   for (const e of entries) {
     if (e.check === "stop" || (e.precheck && e.status !== "pass")) continue;
     const row = rows.get(e.check) ?? { stage: e.check, attempts: 0, status: e.status };
     row.attempts += 1;
     row.status = e.status;
-    const lastFailure = e.status === "pass" ? undefined : e.failures.join(" ").slice(0, 300);
-    if (lastFailure) row.reason = lastFailure;
-    else if (row.attempts > 1) row.reason = `passed on attempt ${row.attempts}`;
+    if (e.status !== "pass") failed.set(e.check, (failed.get(e.check) ?? 0) + 1);
+    const fails = failed.get(e.check) ?? 0;
+    if (e.status !== "pass") row.reason = e.failures.join(" ").slice(0, 300);
+    else if (fails > 0) row.reason = `passed after ${fails} failed ${fails === 1 ? "attempt" : "attempts"}`;
+    // Passed every time: a later stage ran it again (fixing exploration finds), not a retry.
+    else if (row.attempts > 1) row.reason = `ran ${row.attempts} times, passed each time`;
+    else delete row.reason;
     rows.set(e.check, row);
   }
   return [...rows.values()];

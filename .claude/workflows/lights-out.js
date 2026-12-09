@@ -157,6 +157,26 @@ function toHex(text) {
   return encodeURIComponent(text).replace(/%([0-9A-F]{2})|[\s\S]/g, (m, h) => (h ? h.toLowerCase() : m.charCodeAt(0).toString(16).padStart(2, '0')))
 }
 
+const TIERS = ['Low', 'Medium', 'High']
+
+/** Rates the branch head; prechecks first, so a rating that needs no judgment costs no agent. */
+async function assessRisk() {
+  const rated = await stage(
+    'assess',
+    (last, attempt) =>
+      work(
+        'lights-out-assessor',
+        `assess #${attempt}`,
+        `Rate branch ${branch} against base ${base} with the risk-assessment skill (use --base ${base}). These files need your judgment: ${((last && last.facts.undecided) || []).join(', ') || 'see the skill'}.` +
+          retryNote('assess', last, attempt),
+      ),
+    (extra) => gate('assess', extra),
+    { precheck: true },
+  )
+  // An unreadable tier is checked as deeply as High, never as Low.
+  return TIERS.includes(rated.facts.tier) ? rated.facts.tier : 'High'
+}
+
 // ---------- the run ----------
 
 let tier = null
@@ -192,20 +212,7 @@ try {
   )
 
   phase('Assess risk')
-  const rated = await stage(
-    'assess',
-    (last, attempt) =>
-      work(
-        'lights-out-assessor',
-        `assess #${attempt}`,
-        `Rate branch ${branch} against base ${base} with the risk-assessment skill (use --base ${base}). These files need your judgment: ${((last && last.facts.undecided) || []).join(', ') || 'see the skill'}.` +
-          retryNote('assess', last, attempt),
-      ),
-    (extra) => gate('assess', extra),
-    { precheck: true },
-  )
-  // An unreadable tier is checked as deeply as High, never as Low.
-  tier = ['Low', 'Medium', 'High'].includes(rated.facts.tier) ? rated.facts.tier : 'High'
+  tier = await assessRisk()
   log(`Risk tier: ${tier}`)
 
   if (tier !== 'Low') {
@@ -237,6 +244,11 @@ try {
         },
         (extra) => gate('implement', extra),
       )
+      // The fixes are new code: rate the head again. The tier can go up, never down.
+      phase('Assess risk again')
+      const again = await assessRisk()
+      if (TIERS.indexOf(again) > TIERS.indexOf(tier)) tier = again
+      log(`Risk tier after fixes: ${again}`)
     }
   }
 
@@ -290,6 +302,7 @@ try {
   ].join('\n')
 }
 
+// failures counts failed gates only; a stage rerun by a later one (fixing finds) that passed isn't a retry.
 const retried = Object.entries(failures).filter(([, n]) => n > 0)
 return [
   `## ${ticket}: branch and PR ready for review`,
@@ -297,7 +310,7 @@ return [
   `- Branch: ${branch} (not pushed, not merged)`,
   `- PR Markdown: ${pr}`,
   `- Risk tier: ${tier}`,
-  `- Gates: ${out}/gates.json${retried.length ? ` (retries: ${retried.map(([s, n]) => `${s} ${n}`).join(', ')})` : ' (no retries)'}`,
+  `- Gates: ${out}/gates.json${retried.length ? ` (failed gates: ${retried.map(([s, n]) => `${s} ${n}`).join(', ')})` : ' (no gate failed)'}`,
   `- Time: about ${elapsed} of ${budgetMinutes} minutes`,
   openFinds.length ? `- Open exploration finds: ${openFinds.length}` : '',
   problems.length ? `- Problems the agents reported:\n${problems.map((p) => `  - ${p}`).join('\n')}` : '',
