@@ -145,8 +145,11 @@ export function lookHere(r: Omit<Report, "lookHere">): string[] {
   if (gates.state === "unreadable") items.push(`Gate history \`${gates.source}\` could not be read (${inline(gates.error)}).`);
   if (gates.state === "read") {
     for (const g of gates.gates) {
+      // "this report": the gate that is writing this report, still running.
+      if (g.status === "this report") continue;
       if (!gatePassed(g.status)) items.push(`Gate **${inline(g.stage)}** did not pass (${inline(g.status)})${g.detail ? `: ${inline(g.detail)}` : ""}.`);
-      else if (g.attempts > 1) items.push(`Gate **${inline(g.stage)}** needed ${g.attempts - 1} ${g.attempts === 2 ? "retry" : "retries"}${g.detail ? `: ${inline(g.detail)}` : ""}.`);
+      // Rerun by a later stage (fixing exploration finds) and passed each time: not a retry.
+      else if (g.attempts > 1 && !/passed each time/.test(g.detail ?? "")) items.push(`Gate **${inline(g.stage)}** needed ${g.attempts - 1} ${g.attempts === 2 ? "retry" : "retries"}${g.detail ? `: ${inline(g.detail)}` : ""}.`);
     }
   }
 
@@ -265,7 +268,6 @@ export function renderMarkdown(r: Report): string {
   out.push(`<details><summary>Changed files (${facts.changed.length})</summary>`, "");
   for (const f of facts.changed) out.push(`- ${f.status} ${code(f.path)}${f.fromPath ? ` (from ${code(f.fromPath)})` : ""}`);
   out.push("", "</details>", "");
-  out.push("_Written by `npm run pr-proof`. Every proof above is a test run or a file on the branch or in `var/`; nothing is a summary._", "");
   return out.join("\n");
 }
 
@@ -317,13 +319,8 @@ function ciLine(ci: CiResult, headCommit: string): string {
 
 function recordLine(r: RecordSummary): string {
   if (!r.exists) return `\`${r.path}\`: **missing**.`;
-  const files = r.files.map((f) => {
-    const statuses = Object.entries(f.statusCounts)
-      .map(([s, n]) => `${n}× ${s}`)
-      .join(", ");
-    return `${f.name} ${f.lines} lines${statuses ? ` (${statuses})` : ""}`;
-  });
-  return `\`${r.path}\`: ${files.join("; ") || "empty"}.`;
+  // Line and status counts have no baseline a reviewer could judge them by, so only say the record is there.
+  return r.files.length > 0 ? `\`${r.path}\`: recorded.` : `\`${r.path}\`: empty.`;
 }
 
 /**

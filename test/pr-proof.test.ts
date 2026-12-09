@@ -174,6 +174,9 @@ describe("pr-proof: deciding what proves a criterion", () => {
     expect(items).toContain("Gate **verify** needed 2 retries.");
     expect(items).toContain("Risk tier not assessed: no risk file was given or it does not exist.");
     expect(items).toContain("CI failed at the branch head: typecheck.");
+    report.gates = { state: "read", source: "g", gates: [{ stage: "implement", attempts: 2, status: "pass", detail: "ran 2 times, passed each time" }, { stage: "prove", attempts: 1, status: "this report" }] };
+    expect(lookHere(report).filter((i) => i.startsWith("Gate"))).toEqual([]);
+    report.gates = { state: "read", source: "g", gates: [{ stage: "verify", attempts: 3, status: "pass" }] };
 
     report.risk = { state: "assessed", tier: "Low", reasons: [], source: "r", judgment: "pending", undecided: ["src/b.ts"], commit: "9999999" };
     items = lookHere(report);

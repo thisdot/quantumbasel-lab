@@ -106,7 +106,7 @@ describe("pr-proof command line", () => {
     writeIn(repo, "intent/ENG-7/exploration.md", "# Exploration\n- find: dup webhook\n");
     const result = writeProof(parseArgs(["--ticket", "ENG-7"]), repo, runner);
     expect(result.report!.explorations).toMatchObject([{ path: "intent/ENG-7/exploration.md", exists: true }]);
-    expect(readFileSync(join(repo, "var/pr-proof/ENG-7/pr.md"), "utf8")).toContain("- **Exploration** `intent/ENG-7/exploration.md`: exploration.md 2 lines.");
+    expect(readFileSync(join(repo, "var/pr-proof/ENG-7/pr.md"), "utf8")).toContain("- **Exploration** `intent/ENG-7/exploration.md`: recorded.");
   });
 
   it("writes the PR and its evidence from a branch, citing the risk, map, CI and records it was given", () => {
@@ -133,7 +133,7 @@ describe("pr-proof command line", () => {
     expect(md).toContain("| AC1 | The feature is new. | ✅ Proven | `test/feature.test.ts > feature > AC1: is new`: passes, fails when reverted |");
     expect(md).toContain("| AC2 | Old behaviour still works. | ❌ Not proven |");
     expect(md).toContain("| AC3 | Nobody has proved this. | ❌ Unproven | none |");
-    expect(md).toContain("- **Scenario** `var/black-friday`: alerts.jsonl 1 lines; mailchimp.calls.jsonl 2 lines (1× 429).");
+    expect(md).toContain("- **Scenario** `var/black-friday`: recorded.");
     expect(md).toContain("- **Exploration** `var/explore`: **missing**.");
     expect(checksSeen).toEqual(["new"]); // run once, on the branch head
     expect(md).toContain(`- **CI:** **pass** at \`${git(repo, ["rev-parse", "--short=7", "HEAD"]).trim()}\` (the branch head, run by the proof writer): fakes-unchanged pass, typecheck pass, test pass.`);
